@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "MouseTune Volume Bridge",
+  "short_name": "MouseTune",
+  "version": "1.0.0",
+  "description": "Change music volume by scrolling with a side mouse button held. Companion to the MouseTune Windows app; works with YouTube Music.",
+  "icons": { "48": "icon48.png", "128": "icon128.png" },
+  "host_permissions": ["https://music.youtube.com/*", "http://127.0.0.1:47821/*"],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://music.youtube.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "mousetune-volume-bridge@moaazrady92",
+      "strict_min_version": "121.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  }
+}
