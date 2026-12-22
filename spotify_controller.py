@@ -91,9 +91,13 @@ def change_volume(delta, fallback_key):
             exe = app_volume.exe_for_source(source)
 
             if exe and in_app_volume.supports(exe):
-                level = in_app_volume.change_volume(exe, delta)
-                if level is not None:
-                    return level
+                # Moving the in-app slider brings the app's window to the
+                # front, so only do it when it's already in front; otherwise
+                # use its Volume Mixer slider below, which never steals focus
+                if in_app_volume.is_foreground(exe):
+                    level = in_app_volume.change_volume(exe, delta)
+                    if level is not None:
+                        return level
 
             # A browser is playing and a YouTube Music tab says it's the one
             elif ytmusic_bridge.is_active():

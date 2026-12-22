@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         SpotifyMouse: YouTube Music volume
 // @namespace    https://github.com/moaazrady92/SpotifyMouse
-// @version      1.0
+// @version      1.1
 // @description  Lets SpotifyMouse move YouTube Music's own volume slider when you scroll while holding a side mouse button.
 // @match        https://music.youtube.com/*
 // @grant        GM_xmlhttpRequest
-// @grant        unsafeWindow
+// @grant        GM.xmlHttpRequest
 // @connect      127.0.0.1
-// @inject-into  auto
+// @connect      localhost
+// @inject-into  content
 // @run-at       document-idle
 // @noframes
 // @downloadURL  https://raw.githubusercontent.com/moaazrady92/SpotifyMouse/master/ytmusic/spotify-mouse-ytmusic.user.js
@@ -20,15 +21,21 @@
   // SpotifyMouse's local server; it only listens on this PC
   const SERVER = 'http://127.0.0.1:47821';
 
-  // The slider's value is a property of YouTube Music's own code, so reach
-  // it through the page's window, not the userscript sandbox
-  const page = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
-
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // Violentmonkey/Tampermonkey use GM_xmlhttpRequest; Greasemonkey 4 and
+  // FireMonkey only have GM.xmlHttpRequest
+  const request =
+    typeof GM_xmlhttpRequest === 'function'
+      ? GM_xmlhttpRequest
+      : typeof GM !== 'undefined' && GM.xmlHttpRequest
+        ? GM.xmlHttpRequest.bind(GM)
+        : null;
 
   function send(method, path, body) {
     return new Promise((resolve) => {
-      GM_xmlhttpRequest({
+      if (!request) return resolve(null);
+      request({
         method,
         url: SERVER + path,
         headers: { 'X-SpotifyMouse': '1', 'Content-Type': 'application/json' },
@@ -46,16 +53,27 @@
     return !!video && !video.paused;
   }
 
-  // Move the slider the same way dragging it does: YouTube Music then
-  // applies the volume, unmutes, and remembers the level
-  function changeVolume(step) {
-    const slider = page.document.querySelector('ytmusic-player-bar #volume-slider');
+  // Userscript managers run this script in a sandbox (always in Firefox/Zen,
+  // and in Chrome's MV3 extensions), where the slider's JavaScript `value`
+  // property isn't visible. So drive the slider like a keyboard user does:
+  // each arrow key moves it by 1 and YouTube Music applies, unmutes and
+  // remembers the level. The level is read back from its aria-valuenow
+  // attribute, which the sandbox can see.
+  async function changeVolume(step) {
+    const slider = document.querySelector('ytmusic-player-bar #volume-slider');
     if (!slider) return null;
 
-    const level = Math.max(0, Math.min(100, Math.round(Number(slider.value) + step)));
-    slider.value = level;
-    slider.dispatchEvent(new CustomEvent('change', { bubbles: true, composed: true }));
-    return level;
+    const key = step > 0 ? 'ArrowUp' : 'ArrowDown';
+    const keyCode = step > 0 ? 38 : 40;
+    for (let i = 0; i < Math.abs(Math.round(step)); i++) {
+      slider.dispatchEvent(
+        new KeyboardEvent('keydown', { key, code: key, keyCode, which: keyCode, bubbles: true, composed: true })
+      );
+    }
+
+    await sleep(30);
+    const level = Number(slider.getAttribute('aria-valuenow'));
+    return Number.isFinite(level) ? level : null;
   }
 
   async function listen() {
@@ -68,8 +86,13 @@
       }
       if (!text) continue; // no command this round
 
-      const command = JSON.parse(text);
-      const level = changeVolume(command.volume);
+      let command;
+      try {
+        command = JSON.parse(text);
+      } catch (e) {
+        continue;
+      }
+      const level = await changeVolume(command.volume);
       send('POST', '/ytmusic/volume', { id: command.id, level });
     }
   }

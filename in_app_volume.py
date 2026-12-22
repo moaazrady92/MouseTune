@@ -31,6 +31,18 @@ def supports(exe):
     return exe in SLIDER_NAMES
 
 
+def is_foreground(exe):
+    """The app's window is the one in front. Setting a slider through UI
+    Automation makes Chromium-based apps like Spotify focus their window,
+    which would pull you out of a game, so only do it when it's in front
+    already."""
+    try:
+        _, pid = win32process.GetWindowThreadProcessId(win32gui.GetForegroundWindow())
+        return psutil.Process(pid).name().lower() == exe
+    except Exception:
+        return False
+
+
 def _get_automation():
     global _automation
     if _automation is None:
