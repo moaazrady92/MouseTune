@@ -98,12 +98,14 @@ class ArtFetcher(QThread):
 class SpotifyWidget(QWidget):
     # Emitted from the mouse controller's thread; Qt delivers it on the GUI thread
     volume_changed = pyqtSignal(int)
+    mode_changed = pyqtSignal(str)
 
     def __init__(self):
         super().__init__()
 
         self.volume_shown_until = 0
         self.volume_changed.connect(self.show_volume)
+        self.mode_changed.connect(self.show_mode)
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -285,6 +287,20 @@ class SpotifyWidget(QWidget):
     def show_volume(self, level):
         self.volume_shown_until = time.monotonic() + 1.5
         self.time_label.setText(f"🔊 {level}%")
+
+    def show_mode(self, mode):
+        # Say what the mouse now controls; pop the widget up briefly if
+        # it's hidden only because nothing is playing
+        self.volume_shown_until = time.monotonic() + 2.5
+        self.time_label.setText("🎵 Controlling music" if mode == "music" else "🎬 Controlling video")
+
+        if not self.isVisible() and not self.user_hidden:
+            self.show()
+            QTimer.singleShot(2500, self._hide_if_idle)
+
+    def _hide_if_idle(self):
+        if not self.current_song:
+            self.hide()
 
     def fetch_song(self):
         if self.song_fetcher and self.song_fetcher.isRunning():

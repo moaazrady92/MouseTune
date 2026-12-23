@@ -6,10 +6,11 @@ import win32event
 import winerror
 from widget import SpotifyWidget
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon, QMenu
-from PyQt6.QtGui import QAction, QIcon
+from PyQt6.QtGui import QAction, QActionGroup, QIcon
 
 from main import start_controller
 from startup import is_startup_enabled, set_startup, sync_startup
+import media_session
 import ytmusic_bridge
 
 # Only one copy may run: two mouse hooks would fire every command twice
@@ -55,8 +56,23 @@ ytmusic_action.triggered.connect(lambda: webbrowser.open(ytmusic_bridge.SCRIPT_U
 exit_action = QAction("Exit")
 exit_action.triggered.connect(app.quit)
 
+# What Mouse 5, skipping and volume scrolling control; holding Mouse 5
+# switches it too
+mode_menu = QMenu("Mouse Controls")
+mode_group = QActionGroup(mode_menu)
+mode_actions = {}
+for mode, label in (("music", "Music (Spotify, YouTube Music)"), ("video", "Video (YouTube, other players)")):
+    action = QAction(label, mode_group)
+    action.setCheckable(True)
+    action.setChecked(media_session.get_mode() == mode)
+    action.triggered.connect(lambda checked, m=mode: media_session.set_mode(m))
+    mode_menu.addAction(action)
+    mode_actions[mode] = action
+
 menu.addAction(show_action)
 menu.addAction(hide_action)
+menu.addSeparator()
+menu.addMenu(mode_menu)
 menu.addSeparator()
 menu.addAction(startup_action)
 menu.addAction(ytmusic_action)
@@ -69,7 +85,13 @@ tray.show()
 widget = SpotifyWidget()
 widget.show()
 
+# Keep the tray menu's tick in step when Mouse 5 switches the mode
+widget.mode_changed.connect(lambda mode: mode_actions[mode].setChecked(True))
+
 ytmusic_server = ytmusic_bridge.start()
-mouse_listener = start_controller(on_volume=widget.volume_changed.emit)
+mouse_listener = start_controller(
+    on_volume=widget.volume_changed.emit,
+    on_mode=widget.mode_changed.emit,
+)
 
 sys.exit(app.exec())

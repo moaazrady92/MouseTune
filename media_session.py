@@ -7,6 +7,8 @@ from winrt.windows.media.control import (
 )
 from winrt.windows.storage.streams import Buffer, InputStreamOptions
 
+import ytmusic_bridge
+
 # Windows' media session API sees every player that shows up in the
 # volume flyout: Spotify, browsers (YouTube Music, etc.), media apps.
 # Controlling the session directly works no matter which app Windows
@@ -18,6 +20,37 @@ _manager_lock = threading.Lock()
 # The player we last controlled, so pressing play again resumes the
 # same thing that was just paused
 _last_source = None
+
+# What the mouse controls: "music" (Spotify, YouTube Music) or "video"
+# (YouTube and every other player). Switched by holding Mouse 5.
+MODES = ("music", "video")
+_mode = "music"
+
+
+def get_mode():
+    return _mode
+
+
+def set_mode(mode):
+    global _mode
+    if mode in MODES:
+        _mode = mode
+
+
+def toggle_mode():
+    set_mode("video" if _mode == "music" else "music")
+    return _mode
+
+
+def _kind(session):
+    # Spotify is always music. A browser is one player to Windows however
+    # many tabs it has, so it counts as music only while a YouTube Music
+    # tab is the one playing in it
+    if "spotify" in session.source_app_user_model_id.lower():
+        return "music"
+    if ytmusic_bridge.is_active("music") and not ytmusic_bridge.is_active("video"):
+        return "music"
+    return "video"
 
 
 async def _get_manager():
@@ -43,15 +76,18 @@ def _find(sessions, source):
     return None
 
 
-async def _pick_session(source=None):
+async def _pick_session(source=None, any_kind=False):
     manager = await _get_manager()
     sessions = list(manager.get_sessions())
 
-    if not sessions:
-        return None
-
     if source:
         return _find(sessions, source)
+
+    if not any_kind:
+        sessions = [s for s in sessions if _kind(s) == _mode]
+
+    if not sessions:
+        return None
 
     current = manager.get_current_session()
     current_source = current.source_app_user_model_id if current else None
@@ -68,11 +104,11 @@ async def _pick_session(source=None):
     )
 
 
-async def _control(action):
-    # Returns None if there's no player at all, else whether it accepted
+async def _control(action, any_kind=False):
+    # Returns None if there's no player, else whether it accepted
     global _last_source
 
-    session = await _pick_session()
+    session = await _pick_session(any_kind=any_kind)
     if not session:
         return None
 
@@ -80,30 +116,38 @@ async def _control(action):
     return bool(await getattr(session, action)())
 
 
-def has_session():
-    return asyncio.run(_pick_session()) is not None
+def has_session(any_kind=False):
+    # any_kind: any player at all, not just one for the current mode
+    return asyncio.run(_pick_session(any_kind=any_kind)) is not None
 
 
-def get_target_source():
-    # The player that play/pause/skip would control right now
+def is_target_playing():
     session = asyncio.run(_pick_session())
+    return bool(session) and _is_playing(session)
+
+
+def get_target_source(any_kind=False):
+    # The player that play/pause/skip would control right now
+    session = asyncio.run(_pick_session(any_kind=any_kind))
     return session.source_app_user_model_id if session else None
 
 
-def toggle_play_pause():
-    return asyncio.run(_control("try_toggle_play_pause_async"))
+def toggle_play_pause(any_kind=False):
+    return asyncio.run(_control("try_toggle_play_pause_async", any_kind))
 
 
-def skip_next():
-    return asyncio.run(_control("try_skip_next_async"))
+def skip_next(any_kind=False):
+    return asyncio.run(_control("try_skip_next_async", any_kind))
 
 
-def skip_previous():
-    return asyncio.run(_control("try_skip_previous_async"))
+def skip_previous(any_kind=False):
+    return asyncio.run(_control("try_skip_previous_async", any_kind))
 
 
 async def _now_playing():
-    session = await _pick_session()
+    # Show what the mouse controls; with nothing of the current mode
+    # around, it controls whatever plays, so show that
+    session = await _pick_session() or await _pick_session(any_kind=True)
 
     if not session or not _is_playing(session):
         return None

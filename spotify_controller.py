@@ -61,21 +61,71 @@ def control_media(session_action, fallback_key):
 
 def has_media_player():
     try:
-        return media_session.has_session()
+        return media_session.has_session(any_kind=True) or any(
+            ytmusic_bridge.is_connected(kind) for kind in media_session.MODES
+        )
     except Exception:
         return False
 
 
+# For each mode, whether a YouTube Music / YouTube tab ("tab") or a Windows
+# media player ("session") was controlled last, so pressing play again
+# resumes the thing that was just paused
+_last_handler = {}
+
+
+def control_mode_media(tab_action, session_action, fallback_key):
+    # Control the music or the video, whichever mode is selected:
+    #   1. what's playing of that kind: its YouTube tab, else its player
+    #   2. what was last controlled in this mode (to resume it)
+    #   3. anything of that kind
+    # With nothing of that kind around, control whatever plays instead.
+    mode = media_session.get_mode()
+    try:
+        tab_connected = ytmusic_bridge.is_connected(mode)
+        tab_playing = ytmusic_bridge.is_active(mode)
+        has_session = media_session.has_session()
+        session_playing = has_session and media_session.is_target_playing()
+
+        if tab_playing:
+            order = ["tab", "session"]
+        elif session_playing:
+            order = ["session", "tab"]
+        elif _last_handler.get(mode) == "tab":
+            order = ["tab", "session"]
+        else:
+            order = ["session", "tab"]
+
+        for handler in order:
+            if handler == "tab" and tab_connected:
+                if ytmusic_bridge.control(tab_action, kind=mode):
+                    _last_handler[mode] = "tab"
+                    return
+            elif handler == "session" and has_session:
+                if session_action() is not None:
+                    _last_handler[mode] = "session"
+                    return
+    except Exception as e:
+        print("Media control error:", e)
+
+    control_media(lambda: session_action(any_kind=True), fallback_key)
+
+
 def play_pause():
-    control_media(media_session.toggle_play_pause, Key.media_play_pause)
+    control_mode_media("toggle", media_session.toggle_play_pause, Key.media_play_pause)
 
 
 def next_track():
-    control_media(media_session.skip_next, Key.media_next)
+    control_mode_media("next", media_session.skip_next, Key.media_next)
 
 
 def previous_track():
-    control_media(media_session.skip_previous, Key.media_previous)
+    control_mode_media("previous", media_session.skip_previous, Key.media_previous)
+
+
+def switch_mode():
+    # Returns the new mode
+    return media_session.toggle_mode()
 
 
 def change_volume(delta, fallback_key):
@@ -85,7 +135,21 @@ def change_volume(delta, fallback_key):
     #   3. the PC volume
     # Returns the new volume in percent, or None for PC volume.
     try:
-        source = media_session.get_target_source()
+        # A playing YouTube Music / YouTube tab of the selected kind moves
+        # its own slider, unless the music is Spotify and it's playing
+        mode = media_session.get_mode()
+        if ytmusic_bridge.is_active(mode):
+            source = media_session.get_target_source()
+            spotify_playing = (
+                source and "spotify" in source.lower() and media_session.is_target_playing()
+            )
+            if not spotify_playing:
+                handled, level = ytmusic_bridge.change_volume(round(delta * 100), kind=mode)
+                if handled:
+                    return level
+
+        # The selected kind's player; with none around, whatever plays
+        source = media_session.get_target_source() or media_session.get_target_source(any_kind=True)
         if source:
             app_volume.init_com()
             exe = app_volume.exe_for_source(source)
@@ -98,12 +162,6 @@ def change_volume(delta, fallback_key):
                     level = in_app_volume.change_volume(exe, delta)
                     if level is not None:
                         return level
-
-            # A browser is playing and a YouTube Music tab says it's the one
-            elif ytmusic_bridge.is_active():
-                handled, level = ytmusic_bridge.change_volume(round(delta * 100))
-                if handled:
-                    return level
 
             level = app_volume.change_app_volume(source, delta)
             if level is not None:

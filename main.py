@@ -11,10 +11,14 @@ from spotify_controller import (
     volume_up,
     volume_down,
     is_spotify_running,
-    has_media_player
+    has_media_player,
+    switch_mode
 )
 
 HOLD_TIME = 0.25
+
+# Holding Mouse 5 this long switches between controlling music and video
+SWITCH_HOLD_TIME = 0.6
 
 SIDE_BUTTONS = (mouse.Button.x1, mouse.Button.x2)
 
@@ -31,6 +35,16 @@ scrolled_buttons = set()
 
 # Called with the app's new volume (percent) so the widget can show it
 volume_callback = None
+
+# Called with the new mode ("music" or "video") after switching
+mode_callback = None
+
+
+def switch_and_report():
+    mode = switch_mode()
+    print("Now controlling:", mode)
+    if mode_callback:
+        mode_callback(mode)
 
 
 def next_or_open():
@@ -85,9 +99,12 @@ def on_click(x, y, button, pressed):
         if held_time >= HOLD_TIME:
             commands.put((None, next_or_open))
 
-    # Mouse 5 / Play-Pause
+    # Mouse 5 / Play-Pause; hold it to switch between music and video
     elif button == mouse.Button.x2:
-        commands.put(("Play/Pause", play_pause))
+        if held_time >= SWITCH_HOLD_TIME:
+            commands.put((None, switch_and_report))
+        else:
+            commands.put(("Play/Pause", play_pause))
 
     # Middle Click / Previous Track
     elif button == mouse.Button.middle:
@@ -108,9 +125,10 @@ def on_scroll(x, y, dx, dy):
         commands.put(("Volume Down", lambda: change_volume(volume_down)))
 
 
-def start_controller(on_volume=None):
-    global volume_callback
+def start_controller(on_volume=None, on_mode=None):
+    global volume_callback, mode_callback
     volume_callback = on_volume
+    mode_callback = on_mode
 
     threading.Thread(target=run_commands, daemon=True).start()
 
