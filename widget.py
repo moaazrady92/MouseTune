@@ -1,6 +1,8 @@
 from PyQt6.QtWidgets import QWidget, QLabel, QHBoxLayout, QVBoxLayout, QApplication
-from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
-from PyQt6.QtGui import QPixmap, QPainter, QColor, QLinearGradient, QBrush
+from PyQt6.QtCore import Qt, QTimer, QThread, QRectF, pyqtSignal
+from PyQt6.QtGui import (
+    QPixmap, QPainter, QPainterPath, QColor, QLinearGradient, QBrush, QCursor, QFontMetrics
+)
 import requests
 import psutil
 import datetime
@@ -14,6 +16,11 @@ from spotify_api import get_album_art_url
 from media_session import get_thumbnail
 
 DEFAULT_COLOR = QColor(20, 20, 20)
+
+PANEL_RADIUS = 12
+COVER_SIZE = 90
+COVER_RADIUS = 8
+EDGE_MARGIN = 12  # gap between the widget and the screen edges
 
 def get_battery():
     battery = psutil.sensors_battery()
@@ -111,12 +118,15 @@ class SpotifyWidget(QWidget):
         self.mode_changed.connect(self.show_mode)
 
         # Never take focus when it appears: in a fullscreen game that
-        # would push the game to the background, just like Alt+Tab
+        # would push the game to the background, just like Alt+Tab.
+        # Clicks go straight through to whatever is underneath; the
+        # widget only shows information.
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool
             | Qt.WindowType.WindowDoesNotAcceptFocus
+            | Qt.WindowType.WindowTransparentForInput
         )
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
 
@@ -149,11 +159,9 @@ class SpotifyWidget(QWidget):
 
         # Song Row
         self.cover_label = QLabel()
-        self.cover_label.setFixedSize(90, 90)
-        self.cover_label.setStyleSheet(
-            "background: transparent; border-radius: 6px;"
-        )
-        self.cover_label.setScaledContents(True)
+        self.cover_label.setFixedSize(COVER_SIZE, COVER_SIZE)
+        self.cover_label.setStyleSheet("background: transparent;")
+        self.cover_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.song_label = QLabel("No song playing")
         self.song_label.setStyleSheet(
@@ -166,30 +174,37 @@ class SpotifyWidget(QWidget):
             "color: #dddddd; font-size: 13px; background: transparent;"
         )
 
+        # Title and artist sit together, centred next to the cover
         info_layout = QVBoxLayout()
+        info_layout.addStretch()
         info_layout.addWidget(self.song_label)
         info_layout.addWidget(self.artist_label)
-        info_layout.setSpacing(4)
+        info_layout.addStretch()
+        info_layout.setSpacing(2)
 
         song_layout = QHBoxLayout()
         song_layout.addWidget(self.cover_label)
-        song_layout.addLayout(info_layout)
+        song_layout.addLayout(info_layout, 1)
         song_layout.setContentsMargins(0, 0, 0, 0)
+        song_layout.setSpacing(12)
 
         # Main Layout
         main_layout = QVBoxLayout()
         main_layout.addLayout(top_layout)
         main_layout.addLayout(song_layout)
-        main_layout.setContentsMargins(10, 10, 10, 10)
+        main_layout.setContentsMargins(14, 10, 14, 12)
         main_layout.setSpacing(6)
 
         self.setLayout(main_layout)
 
-        screen = QApplication.primaryScreen().availableGeometry()
-        self.move(
-            screen.width() - self.width(),
-            screen.height() - self.height()
-        )
+        # Bottom-right corner, a little in from the edges, and back there if
+        # the screen or taskbar changes
+        self.place()
+        QApplication.primaryScreen().availableGeometryChanged.connect(lambda _: self.place())
+
+        # Fade nearly out while the cursor is over it, to see what's beneath
+        self.hover_timer = QTimer()
+        self.hover_timer.timeout.connect(self.fade_under_cursor)
 
         self.current_song = None
         self.song_fetcher = None
@@ -213,13 +228,90 @@ class SpotifyWidget(QWidget):
         self.bg_timer = QTimer()
         self.bg_timer.timeout.connect(self.animate_background)
 
+    def place(self):
+        area = QApplication.primaryScreen().availableGeometry()
+        self.move(
+            area.right() + 1 - self.width() - EDGE_MARGIN,
+            area.bottom() + 1 - self.height() - EDGE_MARGIN
+        )
+
+    def fade_under_cursor(self):
+        target = 0.12 if self.frameGeometry().contains(QCursor.pos()) else 1.0
+        opacity = self.windowOpacity()
+        if abs(opacity - target) > 0.01:
+            self.setWindowOpacity(opacity + (target - opacity) * 0.35)
+
     def showEvent(self, event):
         self.bg_timer.start(33)
+        self.hover_timer.start(50)
         super().showEvent(event)
 
     def hideEvent(self, event):
         self.bg_timer.stop()
+        self.hover_timer.stop()
+        self.setWindowOpacity(1.0)
         super().hideEvent(event)
+
+    def info_width(self):
+        # Room for the title and artist: the panel minus its margins and the cover
+        margins = self.layout().contentsMargins()
+        return self.width() - margins.left() - margins.right() - COVER_SIZE - 12
+
+    def set_title(self, text):
+        # At most two lines; longer titles end in "…"
+        metrics = QFontMetrics(self.song_label.font())
+        width = self.info_width()
+        limit = metrics.lineSpacing() * 2 + 1
+
+        def fits(candidate):
+            box = metrics.boundingRect(0, 0, width, 1000, Qt.TextFlag.TextWordWrap, candidate)
+            return box.height() <= limit
+
+        if not fits(text):
+            low, high = 0, len(text)
+            while low < high:
+                middle = (low + high + 1) // 2
+                if fits(text[:middle].rstrip() + "…"):
+                    low = middle
+                else:
+                    high = middle - 1
+            text = text[:low].rstrip() + "…"
+        self.song_label.setText(text)
+
+    def set_artist(self, text):
+        metrics = QFontMetrics(self.artist_label.font())
+        width = self.info_width()
+        self.artist_label.setText(metrics.elidedText(text, Qt.TextElideMode.ElideRight, width))
+
+    def set_cover(self, data):
+        # The cover with rounded corners, like the panel; a note when there's none
+        ratio = self.devicePixelRatioF()
+        size = int(COVER_SIZE * ratio)
+        result = QPixmap(size, size)
+        result.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(result)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        path = QPainterPath()
+        path.addRoundedRect(0, 0, size, size, COVER_RADIUS * ratio, COVER_RADIUS * ratio)
+        painter.setClipPath(path)
+
+        source = QPixmap()
+        if data and source.loadFromData(data):
+            source = source.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                   Qt.TransformationMode.SmoothTransformation)
+            painter.drawPixmap((size - source.width()) // 2, (size - source.height()) // 2, source)
+        else:
+            painter.fillRect(0, 0, size, size, QColor(255, 255, 255, 22))
+            painter.setPen(QColor(255, 255, 255, 120))
+            font = painter.font()
+            font.setPixelSize(int(size * 0.4))
+            painter.setFont(font)
+            painter.drawText(0, 0, size, size, Qt.AlignmentFlag.AlignCenter, "♪")
+        painter.end()
+
+        result.setDevicePixelRatio(ratio)
+        self.cover_label.setPixmap(result)
 
     def user_show(self):
         self.user_hidden = False
@@ -282,8 +374,9 @@ class SpotifyWidget(QWidget):
         gradient.setColorAt(1, glow)
 
         painter.setBrush(QBrush(gradient))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRoundedRect(self.rect(), 12, 12)
+        # A faint edge so the panel reads as one shape on dark backgrounds
+        painter.setPen(QColor(255, 255, 255, 28))
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), PANEL_RADIUS, PANEL_RADIUS)
 
     def update_clock(self):
         # Leave a volume readout up for a moment before going back to the time
@@ -342,8 +435,9 @@ class SpotifyWidget(QWidget):
         if song_key != self.current_song:
             self.current_song = song_key
 
-            self.song_label.setText(info["title"])
-            self.artist_label.setText(info["artist"] or "—")
+            self.set_title(info["title"])
+            self.set_artist(info["artist"] or "—")
+            self.set_cover(None)  # until this song's cover arrives
 
             fetcher = ArtFetcher(
                 song_key,
@@ -363,12 +457,6 @@ class SpotifyWidget(QWidget):
             return
 
         self.current_art_data = data
-
-        if data:
-            pixmap = QPixmap()
-            pixmap.loadFromData(data)
-            self.cover_label.setPixmap(pixmap)
-        else:
-            self.cover_label.clear()
+        self.set_cover(data)
 
         self.target_color = color
