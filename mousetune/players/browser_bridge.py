@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 
 # YouTube Music's and YouTube's players live inside the web page, where
 # nothing outside the browser can reach them. The MouseTune extension (or
-# the userscript in ytmusic/) runs in those tabs and long-polls this small
+# the userscript, both in browser/) runs in those tabs and long-polls this small
 # server (on 127.0.0.1 only) for commands, then reports back.
 #
 # Each tab says what kind it is, "music" (YouTube Music) or "video"
@@ -29,8 +29,9 @@ CHECK_SECONDS = 0.25  # how often to check that a waiting browser is still there
 
 KINDS = ("music", "video")
 
-SCRIPT_NAME = "spotify-mouse-ytmusic.user.js"
-SCRIPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ytmusic", SCRIPT_NAME)
+SCRIPT_NAME = "mousetune.user.js"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SCRIPT_PATH = os.path.join(ROOT, "browser", SCRIPT_NAME)
 SCRIPT_URL = f"http://127.0.0.1:{PORT}/{SCRIPT_NAME}"
 
 _cond = threading.Condition()

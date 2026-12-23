@@ -12,11 +12,11 @@
 // @inject-into  content
 // @run-at       document-idle
 // @noframes
-// @downloadURL  https://raw.githubusercontent.com/moaazrady92/MouseTune/master/ytmusic/spotify-mouse-ytmusic.user.js
-// @updateURL    https://raw.githubusercontent.com/moaazrady92/MouseTune/master/ytmusic/spotify-mouse-ytmusic.user.js
+// @downloadURL  https://raw.githubusercontent.com/moaazrady92/MouseTune/master/browser/mousetune.user.js
+// @updateURL    https://raw.githubusercontent.com/moaazrady92/MouseTune/master/browser/mousetune.user.js
 // ==/UserScript==
 
-// Same logic as extension/content.js; only send() differs.
+// Same logic as browser/extension/content.js; only send() differs.
 (function () {
   'use strict';
 

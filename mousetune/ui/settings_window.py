@@ -8,9 +8,9 @@ from PyQt6.QtWidgets import (
     QSpinBox, QVBoxLayout, QWidget,
 )
 
-import media_session
-import settings
-from startup import is_startup_enabled, set_startup
+from mousetune.players import media_session
+from mousetune import settings
+from mousetune.startup import is_startup_enabled, set_startup
 
 CONTROLS = [
     ("Tap Mouse 4 / Mouse 5", "Back / Forward, as usual"),

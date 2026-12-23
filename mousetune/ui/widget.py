@@ -1,10 +1,8 @@
 from PyQt6.QtWidgets import QWidget, QLabel, QHBoxLayout, QVBoxLayout, QApplication
 from PyQt6.QtCore import Qt, QLocale, QTime, QTimer, QRectF, pyqtSignal
 from PyQt6.QtGui import (
-    QImage, QPixmap, QPainter, QPainterPath, QColor, QLinearGradient, QBrush, QCursor, QFontMetrics
+    QPixmap, QPainter, QPainterPath, QColor, QLinearGradient, QBrush, QCursor, QFontMetrics
 )
-import io
-import requests
 import psutil
 
 import queue
@@ -12,15 +10,10 @@ import threading
 import time
 import winsound
 
-from PIL import Image
-
-import settings
-from fullscreen import game_in_foreground
-from now_playing import get_current_song
-from spotify_api import get_album_art_url
-from media_session import get_thumbnail
-
-DEFAULT_COLOR = QColor(20, 20, 20)
+from mousetune import settings
+from mousetune.fullscreen import game_in_foreground
+from mousetune.players.cover_art import DEFAULT_COLOR, fetch_art
+from mousetune.players.media_session import get_current_song
 
 PANEL_RADIUS = 12
 COVER_SIZE = 90
@@ -45,45 +38,6 @@ def get_battery():
 def get_time():
     # 12 or 24 hours, as set in Windows
     return QLocale.system().toString(QTime.currentTime(), QLocale.FormatType.ShortFormat)
-
-
-def decode_cover(data):
-    # (QImage, average color), or (None, DEFAULT_COLOR) if it isn't a picture.
-    # Pillow lets the other threads run meanwhile, Qt doesn't: a big cover
-    # would hold up the mouse.
-    try:
-        picture = Image.open(io.BytesIO(data))
-        side = COVER_SIZE * 4  # enough for a 400% display
-        picture.draft("RGB", (side, side))  # JPEGs can be read smaller right away
-        picture = picture.convert("RGB")
-        picture.thumbnail((side * 2, side * 2))
-        color = QColor(*picture.resize((1, 1), Image.Resampling.BOX).getpixel((0, 0)))
-        image = QImage(picture.tobytes(), picture.width, picture.height, picture.width * 3, QImage.Format.Format_RGB888)
-        return image.copy(), color  # a copy that owns its pixels
-    except Exception:
-        return None, DEFAULT_COLOR
-
-
-def fetch_art(title, artist, source):
-    # (the cover as a QImage, None if there isn't one; its dominant color).
-    # Slow: not for the GUI thread.
-    data = b""
-
-    # Prefer the cover the player itself reports (works for browsers too)
-    try:
-        data = get_thumbnail(source)
-    except Exception as e:
-        print("Thumbnail error:", repr(e))
-
-    try:
-        if not data and artist:
-            url = get_album_art_url(title, artist)
-            if url:
-                data = requests.get(url, timeout=5).content
-    except Exception as e:
-        print("Art fetch error:", repr(e))
-
-    return decode_cover(data) if data else (None, DEFAULT_COLOR)
 
 
 def format_time(seconds):
@@ -145,7 +99,7 @@ class ProgressBar(QWidget):
         painter.drawRoundedRect(filled, 1.5, 1.5)
 
 
-class SpotifyWidget(QWidget):
+class NowPlayingWidget(QWidget):
     # Emitted from the mouse controller's thread; Qt delivers it on the GUI thread
     volume_changed = pyqtSignal(int)
     mode_changed = pyqtSignal(str)
@@ -529,8 +483,6 @@ class SpotifyWidget(QWidget):
     def _hide_if_idle(self):
         if not self.current_song:
             self.hide()
-
-
 
     def on_song_ready(self, info):
         if not info:

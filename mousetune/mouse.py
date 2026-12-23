@@ -7,7 +7,7 @@ import time
 
 import win32api
 
-from spotify_controller import (
+from mousetune.players.control import (
     open_spotify,
     play_pause,
     next_track,
@@ -19,9 +19,9 @@ from spotify_controller import (
     has_media_player,
     switch_mode
 )
-from fullscreen import game_in_foreground, game_needs_side_buttons
-import gestures
-import settings
+from mousetune.fullscreen import game_in_foreground, game_needs_side_buttons
+from mousetune import gestures
+from mousetune import settings
 
 
 def hold_time():

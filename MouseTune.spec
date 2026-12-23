@@ -2,10 +2,10 @@
 
 
 a = Analysis(
-    ['spotify_mouse.py'],
+    ['run.py'],
     pathex=[],
     binaries=[],
-    datas=[('assets', 'assets'), ('ytmusic', 'ytmusic')],
+    datas=[('mousetune/assets', 'mousetune/assets'), ('browser/mousetune.user.js', 'browser')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
@@ -35,5 +35,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['assets\\icon.ico'],
+    icon=['mousetune/assets/icon.ico'],
 )

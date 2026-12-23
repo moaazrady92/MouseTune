@@ -1,63 +1,96 @@
-# MouseTune
+<p align="center">
+  <img src="docs/banner.png" alt="MouseTune: your music and videos, on your mouse's side buttons" width="100%">
+</p>
 
-A lightweight Windows app that controls your music and videos with your mouse's side buttons and shows a floating "Now Playing" widget with album art. (It used to be called SpotifyMouse.)
+<p align="center">
+  <a href="https://github.com/moaazrady92/MouseTune/releases/latest/download/MouseTune.exe"><img src="https://img.shields.io/badge/Download-MouseTune.exe-1db954?style=for-the-badge" alt="Download MouseTune.exe" height="44"></a>
+</p>
 
-Works with any player Windows knows about — Spotify, YouTube Music or anything else in a browser, and other media apps. Commands go to whatever is playing.
+<p align="center">
+  Free, for Windows 11 (Windows 10 should work too). Nothing to install, just run it.
+</p>
 
-## Features
+Skip a song, pause a video or turn down the music without leaving your game, tab or document. MouseTune puts it all on the two side buttons of your mouse, and your browser's Back and Forward keep working.
 
-Quick taps of the side buttons still go Back and Forward in your browser. Holding or scrolling controls the media:
+## The controls
 
-| Mouse | Does |
+<p align="center">
+  <img src="docs/controls.svg" alt="Hold Mouse 5: play or pause. Mouse 5 and scroll: volume. Hold Mouse 4: next. Mouse 4 and scroll: jump 10 seconds. Hold the wheel: previous. Mouse 4 and 5 together: switch between music and video. Quick taps still go Back and Forward." width="820">
+</p>
+
+## Why you'll like it
+
+- 🎵 **Works with what you already use.** Spotify, YouTube Music, YouTube and other players that Windows can see.
+- 🎬 **Music and videos apart.** A song and a video playing at once? Press both side buttons to choose which one the mouse controls.
+- 🎮 **Made for gaming.** It never takes focus, so it won't minimise a fullscreen game, and games still get your side buttons.
+- 🔊 **Turns down the player, not the whole PC.** Your game and your friends stay as loud as they were.
+- 🪟 **A widget that keeps out of the way.** Song, cover, progress, clock and battery. Clicks go straight through it, and it fades when your cursor is over it.
+
+## Get started
+
+1. **[Download MouseTune.exe](https://github.com/moaazrady92/MouseTune/releases/latest/download/MouseTune.exe)** and run it. It appears in the tray, next to the clock.
+2. Play something, then hold the forward side button to pause it.
+3. Using YouTube or YouTube Music? Add the [browser helper](#youtube-and-youtube-music) below.
+
+> [!NOTE]
+> Windows may say it "protected your PC", because the app isn't signed with a paid certificate. Choose **More info → Run anyway**, or [build it yourself](#build-it-yourself).
+
+MouseTune starts with Windows. You can turn that off in Settings.
+
+## YouTube and YouTube Music
+
+Browsers can show Windows just one player for all their tabs. This small helper lets MouseTune tell your song from your video, and move each one's own volume. Pick one:
+
+| Browser | What to do |
 | --- | --- |
-| Tap Mouse 4 / Mouse 5 | Back / Forward, as usual |
-| Hold Mouse 5 | Play / pause (opens Spotify if nothing is playing) |
-| Hold Mouse 4 | Next |
-| Hold the wheel | Previous |
-| Mouse 5 + scroll | Volume of the playing app only, not the whole PC |
-| Mouse 4 + scroll | Seek, 10 seconds per notch |
-| Mouse 4 + Mouse 5 | Switch between controlling the music and the video |
+| **Chrome, Edge** and browsers based on Chrome | Download [the extension](https://github.com/moaazrady92/MouseTune/releases/latest/download/MouseTune-extension.zip) and unzip it. On your browser's extensions page, turn on **Developer mode**, choose **Load unpacked** and pick the folder. |
+| **Firefox, Zen** | Install [Violentmonkey](https://violentmonkey.github.io/). Then right-click MouseTune's tray icon, choose **Install Browser Script**, and reload your YouTube tabs. |
 
-- **Music and video apart**: with the browser extension, a YouTube Music song and a YouTube video playing in the same browser are controlled separately
-- **Works in games**: never takes focus, so it doesn't minimise a fullscreen game; games keep getting the side buttons
-- **Settings**: right-click the tray icon, or double-click it
-- **Floating widget** — Shows the song, artist, album art, progress, clock and battery
-- **System tray icon** — Show/hide widget, exit app
-- **Starts with Windows** — the exe adds itself to startup on first run; untick "Start with Windows" in the tray menu to turn it off
-- Album art background color dynamically matches album cover
+The helper talks only to MouseTune on your own PC.
 
-## Installation
+## Settings
 
-1. Build `MouseTune.exe` (see [Building from Source](#building-from-source))
-2. Run it — no installation needed
-3. Spotify is found by itself, including the Microsoft Store version
+<img src="docs/settings.png" alt="The Settings window" width="250" align="right">
 
-### YouTube and YouTube Music
+Double-click the tray icon to change:
 
-Nothing outside the browser can reach a web page's own player, so add one of these:
+- how much one scroll changes the volume or jumps
+- how long a hold is
+- which corner the widget sits in, and what it shows
+- what happens during games
+- whether MouseTune starts with Windows
 
-- **The MouseTune Volume Bridge extension** (in `extension/`, for Chrome, Edge, Firefox, Zen and other browsers based on them), or
-- **The userscript**: install [Violentmonkey](https://violentmonkey.github.io/), then right-click the tray icon and choose **Install Browser Script (YouTube, YouTube Music)**. Reload open YouTube tabs afterwards.
+**Something not working?** Errors are saved in `%APPDATA%\SpotifyMouse\log.txt` (the app's earlier name). [Open an issue](https://github.com/moaazrady92/MouseTune/issues) and paste the last lines.
 
-Both talk only to MouseTune on your own PC (`127.0.0.1`). Without them the app sees the browser as one player, so it can't tell a song from a video in it, and volume changes the whole browser.
+**Privacy.** No account and no tracking. If a player doesn't provide a cover, MouseTune looks it up on Deezer by song and artist name.
 
-### If something goes wrong
+<br clear="right">
 
-Errors are written to `%APPDATA%\SpotifyMouse\log.txt` (the folder kept the app's earlier name).
-## Building from Source
+## Build it yourself
+
+You need Python 3.11 or newer.
 
 ```bash
 pip install -r requirements.txt
-pyinstaller spotify_mouse.spec
+python run.py                    # run it
+pyinstaller MouseTune.spec       # or build dist/MouseTune.exe
 ```
 
-The exe will be in `dist/MouseTune.exe`.
+<details>
+<summary><b>How the code is organised</b></summary>
 
-## Tech Stack
+```
+run.py               starts the app
+mousetune/
+  app.py             tray icon and start-up
+  mouse.py           listens to the mouse and runs commands
+  gestures.py        tells taps, holds and scrolls apart
+  players/           Spotify, browser tabs, Windows players, volume, covers
+  ui/                the widget and the Settings window
+browser/
+  extension/         for Chrome, Edge and Firefox
+  mousetune.user.js  the same as a userscript
+docs/                images on this page
+```
 
-- **Python 3.13** + **PyQt6** (GUI)
-- **pynput** (mouse listener)
-- **Windows media session API** via `winrt` (detects and controls any player)
-- **pywin32** (single-instance guard)
-- **Deezer API** (album art fallback)
-
+</details>

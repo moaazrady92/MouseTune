@@ -9,8 +9,8 @@ from winrt.windows.media.control import (
 )
 from winrt.windows.storage.streams import Buffer, InputStreamOptions
 
-import settings
-import ytmusic_bridge
+from mousetune import settings
+from mousetune.players import browser_bridge
 
 # Windows' media session API sees every player that shows up in the
 # volume flyout: Spotify, browsers (YouTube Music, etc.), media apps.
@@ -139,7 +139,7 @@ async def _kind(session):
             return "music"
     except Exception:
         pass
-    if ytmusic_bridge.is_active("music") and not ytmusic_bridge.is_active("video"):
+    if browser_bridge.is_active("music") and not browser_bridge.is_active("video"):
         return "music"
     return "video"
 
@@ -339,3 +339,12 @@ async def _thumbnail(source):
 
 def get_thumbnail(source):
     return _run(_thumbnail(source))
+
+
+def get_current_song():
+    # Whatever is playing (see get_now_playing), or None if that can't be read
+    try:
+        return get_now_playing()
+    except Exception as e:
+        print("Now playing error:", repr(e))
+        return None

@@ -3,11 +3,11 @@ import psutil
 import os
 from pynput.keyboard import Controller, Key
 
-import app_volume
-import in_app_volume
-import media_session
-import settings
-import ytmusic_bridge
+from mousetune.players import volume_mixer
+from mousetune.players import spotify_volume
+from mousetune.players import media_session
+from mousetune import settings
+from mousetune.players import browser_bridge
 
 keyboard = Controller()
 
@@ -71,7 +71,7 @@ def control_media(session_action, fallback_key):
 def has_media_player():
     try:
         return media_session.has_session(any_kind=True) or any(
-            ytmusic_bridge.is_connected(kind) for kind in media_session.MODES
+            browser_bridge.is_connected(kind) for kind in media_session.MODES
         )
     except Exception:
         return False
@@ -92,9 +92,9 @@ def control_mode_media(tab_action, session_action, fallback_key):
     mode = media_session.get_mode()
     tab_connected = False
     try:
-        reloaded = ytmusic_bridge.wait_if_loading(mode)
-        tab_connected = ytmusic_bridge.is_connected(mode)
-        tab_playing = ytmusic_bridge.is_active(mode)
+        reloaded = browser_bridge.wait_if_loading(mode)
+        tab_connected = browser_bridge.is_connected(mode)
+        tab_playing = browser_bridge.is_active(mode)
         has_session = media_session.has_session()
         session_playing = has_session and media_session.is_target_playing()
 
@@ -109,7 +109,7 @@ def control_mode_media(tab_action, session_action, fallback_key):
 
         for handler in order:
             if handler == "tab" and tab_connected:
-                if ytmusic_bridge.control(tab_action, kind=mode, reloaded=reloaded):
+                if browser_bridge.control(tab_action, kind=mode, reloaded=reloaded):
                     _last_handler[mode] = "tab"
                     return
             elif handler == "session" and has_session:
@@ -145,15 +145,15 @@ def seek(seconds):
     try:
         # A playing YouTube tab seeks itself (exact, and works whatever
         # tab the browser shows Windows); else the Windows media player
-        if ytmusic_bridge.wait_if_loading(mode) or ytmusic_bridge.is_active(mode):
-            result = ytmusic_bridge.seek(seconds, kind=mode)
+        if browser_bridge.wait_if_loading(mode) or browser_bridge.is_active(mode):
+            result = browser_bridge.seek(seconds, kind=mode)
             if result:
                 return result
         result = media_session.seek(seconds)
         if result:
             return result
-        if ytmusic_bridge.is_connected(mode):
-            return ytmusic_bridge.seek(seconds, kind=mode)
+        if browser_bridge.is_connected(mode):
+            return browser_bridge.seek(seconds, kind=mode)
     except Exception as e:
         print("Seek error:", e)
     return None
@@ -174,32 +174,32 @@ def change_volume(delta, fallback_key):
         # A playing YouTube Music / YouTube tab of the selected kind moves
         # its own slider, unless the music is Spotify and it's playing
         mode = media_session.get_mode()
-        if ytmusic_bridge.wait_if_loading(mode) or ytmusic_bridge.is_active(mode):
+        if browser_bridge.wait_if_loading(mode) or browser_bridge.is_active(mode):
             source = media_session.get_target_source()
             spotify_playing = (
                 source and "spotify" in source.lower() and media_session.is_target_playing()
             )
             if not spotify_playing:
-                handled, level = ytmusic_bridge.change_volume(round(delta * 100), kind=mode)
+                handled, level = browser_bridge.change_volume(round(delta * 100), kind=mode)
                 if handled:
                     return level
 
         # The selected kind's player; with none around, whatever plays
         source = media_session.get_target_source() or media_session.get_target_source(any_kind=True)
         if source:
-            app_volume.init_com()
-            exe = app_volume.exe_for_source(source)
+            volume_mixer.init_com()
+            exe = volume_mixer.exe_for_source(source)
 
-            if exe and in_app_volume.supports(exe):
+            if exe and spotify_volume.supports(exe):
                 # Moving the in-app slider brings the app's window to the
                 # front, so only do it when it's already in front; otherwise
                 # use its Volume Mixer slider below, which never steals focus
-                if in_app_volume.is_foreground(exe):
-                    level = in_app_volume.change_volume(exe, delta)
+                if spotify_volume.is_foreground(exe):
+                    level = spotify_volume.change_volume(exe, delta)
                     if level is not None:
                         return level
 
-            level = app_volume.change_app_volume(source, delta)
+            level = volume_mixer.change_app_volume(source, delta)
             if level is not None:
                 return level
     except Exception as e:

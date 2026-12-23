@@ -4,7 +4,7 @@ import sys
 import threading
 import traceback
 
-import settings
+from mousetune import settings
 
 # The built exe has no console, so its messages go to a small log file next
 # to the settings. It also keeps the app alive: PyQt closes the whole
