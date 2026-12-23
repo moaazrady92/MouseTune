@@ -5,6 +5,7 @@
   "version": "1.2.0",
   "description": "Control music and videos with your side mouse buttons: play/pause, skip and scroll the volume. Companion to the MouseTune Windows app; works with YouTube Music and YouTube.",
   "icons": { "48": "icon48.png", "128": "icon128.png" },
+  "permissions": ["scripting"],
   "host_permissions": ["https://music.youtube.com/*", "https://www.youtube.com/*", "http://127.0.0.1:47821/*"],
   "background": {
     "service_worker": "background.js",

@@ -62,7 +62,7 @@ async function listen() {
     chrome.runtime.getPlatformInfo(() => {});
 
     if (text === null || text === undefined) {
-      await sleep(5000); // MouseTune isn't running; try again later
+      await sleep(3000); // MouseTune isn't running; try again soon
       continue;
     }
     if (!text) continue; // no command this round
@@ -93,24 +93,36 @@ chrome.tabs.onRemoved.addListener((id) => {
 });
 
 // The background may have been asleep or just installed: ask the open
-// YouTube pages what they're doing
-async function findTabs() {
+// YouTube pages what they're doing. Right after installing or updating,
+// pages that were already open have no (working) content script, so
+// add it, instead of making the user reload them.
+async function findTabs(addScript) {
   let found = [];
   try {
     found = await chrome.tabs.query({ url: PAGES });
   } catch (e) {
     return;
   }
+  const ask = (id) => chrome.tabs.sendMessage(id, { type: 'getState' }, { frameId: 0 });
   await Promise.all(
     found.map(async (tab) => {
       try {
-        const state = await chrome.tabs.sendMessage(tab.id, { type: 'getState' }, { frameId: 0 });
-        if (state) tabs.set(tab.id, state);
+        tabs.set(tab.id, await ask(tab.id));
+        return;
       } catch (e) {
-        // page opened before the extension was installed; it needs a reload
+        // no content script in this page
+      }
+      if (!addScript || tab.discarded || !chrome.scripting) return;
+      try {
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+        tabs.set(tab.id, await ask(tab.id));
+      } catch (e) {
+        // the page isn't loaded (e.g. an unloaded tab); it loads the script itself later
       }
     })
   );
 }
 
-findTabs().then(listen);
+chrome.runtime.onInstalled.addListener(() => findTabs(true));
+
+findTabs(false).then(listen);

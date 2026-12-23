@@ -43,12 +43,20 @@ def toggle_mode():
     return _mode
 
 
-def _kind(session):
+async def _kind(session):
     # Spotify is always music. A browser is one player to Windows however
-    # many tabs it has, so it counts as music only while a YouTube Music
-    # tab is the one playing in it
+    # many tabs it has. It counts as music when what it plays has an album
+    # (the Spotify web player, Deezer, Apple Music give one; YouTube and
+    # YouTube Music don't), or while a YouTube Music tab is the one playing
+    # in it, which only the extension can tell.
     if "spotify" in session.source_app_user_model_id.lower():
         return "music"
+    try:
+        props = await session.try_get_media_properties_async()
+        if props and props.album_title:
+            return "music"
+    except Exception:
+        pass
     if ytmusic_bridge.is_active("music") and not ytmusic_bridge.is_active("video"):
         return "music"
     return "video"
@@ -85,7 +93,7 @@ async def _pick_session(source=None, any_kind=False):
         return _find(sessions, source)
 
     if not any_kind:
-        sessions = [s for s in sessions if _kind(s) == _mode]
+        sessions = [s for s in sessions if await _kind(s) == _mode]
 
     if not sessions:
         return None

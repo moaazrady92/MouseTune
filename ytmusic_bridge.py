@@ -182,7 +182,10 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except ConnectionError:
+            pass  # the browser closed the tab or stopped the extension meanwhile
 
     def do_GET(self):
         if self.path == "/" + SCRIPT_NAME:
