@@ -10,8 +10,15 @@ const PAGES = ['https://music.youtube.com/*', 'https://www.youtube.com/*'];
 // Tells this browser apart from others running the extension
 const HUB = Math.random().toString(36).slice(2);
 
-// Browser tab id -> { kind, playing, video } as each page last reported
+// Browser tab id -> { kind, playing, video, at } as each page last reported.
+// "at" numbers every change, so the app can ignore messages that arrive
+// out of order (the poll and the reports use separate connections).
 const tabs = new Map();
+let changes = 0;
+
+function setState(id, state) {
+  tabs.set(id, { kind: state.kind, playing: state.playing, video: state.video, at: ++changes });
+}
 
 async function send(method, path, body) {
   try {
@@ -34,18 +41,18 @@ function tabList() {
 
 function report(id) {
   const state = tabs.get(id);
-  send('POST', '/ytmusic/state', state ? { tab: String(id), hub: HUB, ...state } : { tab: String(id), hub: HUB, gone: true });
+  send('POST', '/ytmusic/state', state ? { tab: String(id), hub: HUB, ...state } : { tab: String(id), hub: HUB, gone: true, at: ++changes });
 }
 
 async function runInTab(command) {
   const id = Number(command.tab);
   try {
     const reply = await chrome.tabs.sendMessage(id, { type: 'command', command }, { frameId: 0 });
-    if (reply) tabs.set(id, { kind: reply.kind, playing: reply.playing, video: reply.video });
-    return { id: command.id, tab: command.tab, hub: HUB, ...reply };
+    if (reply) setState(id, reply);
+    return { id: command.id, tab: command.tab, hub: HUB, ...reply, at: tabs.get(id)?.at };
   } catch (e) {
     tabs.delete(id); // the tab was closed or left YouTube
-    return { id: command.id, tab: command.tab, hub: HUB, kind: command.kind, playing: false, video: false, done: false, gone: true };
+    return { id: command.id, tab: command.tab, hub: HUB, kind: command.kind, playing: false, video: false, done: false, gone: true, at: ++changes };
   }
 }
 
@@ -56,7 +63,7 @@ async function listen() {
   listening = true;
   for (;;) {
     const list = encodeURIComponent(JSON.stringify(tabList()));
-    const text = await send('GET', `/ytmusic/next?hub=${HUB}&tabs=${list}`);
+    const text = await send('GET', `/ytmusic/next?hub=${HUB}&at=${changes}&tabs=${list}`);
     // Using an extension API keeps the browser from putting this
     // background to sleep between polls
     chrome.runtime.getPlatformInfo(() => {});
@@ -81,7 +88,7 @@ async function listen() {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // A YouTube page saying what it's doing
   if (message.type === 'state' && sender.tab && sender.frameId === 0) {
-    tabs.set(sender.tab.id, { kind: message.kind, playing: message.playing, video: message.video });
+    setState(sender.tab.id, message);
     report(sender.tab.id);
     listen();
     sendResponse(true);
@@ -107,7 +114,7 @@ async function findTabs(addScript) {
   await Promise.all(
     found.map(async (tab) => {
       try {
-        tabs.set(tab.id, await ask(tab.id));
+        setState(tab.id, await ask(tab.id));
         return;
       } catch (e) {
         // no content script in this page
@@ -115,7 +122,7 @@ async function findTabs(addScript) {
       if (!addScript || tab.discarded || !chrome.scripting) return;
       try {
         await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
-        tabs.set(tab.id, await ask(tab.id));
+        setState(tab.id, await ask(tab.id));
       } catch (e) {
         // the page isn't loaded (e.g. an unloaded tab); it loads the script itself later
       }

@@ -49,6 +49,7 @@ class _Tab:
         self.playing = False
         self.last_played = 0.0  # when it last reported playing
         self.has_video = True  # e.g. YouTube's home page has none
+        self.at = 0  # the extension's number for this state; higher is newer
 
     def seen(self, playing=None):
         self.last_seen = time.monotonic()
@@ -81,8 +82,39 @@ def _get_tab(kind, tab_id, hub=None):
     tab = _tabs.get(key)
     if tab is None:
         tab = _tabs[key] = _Tab(_kind(kind), hub)
-    elif hub is not None and kind:
-        tab.kind = _kind(kind)  # a tab can go from YouTube to YouTube Music
+    return tab
+
+
+# (hub id, tab id) -> the extension's number when the tab closed, so an
+# older message still on its way can't bring the tab back
+_closed = {}
+
+
+def _number(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _hub_update(hub_id, entry):
+    # Apply a tab's state from the extension. A browser's messages can
+    # arrive out of order (the poll and state reports use separate
+    # connections), so each carries a number, and older ones are ignored.
+    tab_id = str(entry.get("tab"))
+    at = _number(entry.get("at"))
+    if at and _closed.get((hub_id, tab_id), 0) >= at:
+        return None
+    tab = _get_tab(entry.get("kind"), tab_id, hub_id)
+    if at and at < tab.at:
+        tab.seen()
+        return tab
+    tab.at = at
+    if entry.get("kind"):
+        tab.kind = _kind(entry["kind"])  # a tab can go from YouTube to YouTube Music
+    if "video" in entry:
+        tab.has_video = bool(entry["video"])
+    tab.seen(bool(entry["playing"]) if "playing" in entry else None)
     return tab
 
 
@@ -231,18 +263,18 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._reply(400)
 
+        list_at = _number(query.get("at", ["0"])[0])
         with _cond:
             hub = _hubs.setdefault(hub_id, {"polls": 0, "seen": 0.0})
             present = set()
             for entry in listed:
                 if isinstance(entry, dict) and entry.get("tab") is not None:
-                    tab = _get_tab(entry.get("kind"), entry["tab"], hub_id)
-                    tab.has_video = bool(entry.get("video", True))
-                    tab.seen(bool(entry.get("playing")))
+                    _hub_update(hub_id, entry)
                     present.add(str(entry["tab"]))
-            # Tabs the browser no longer lists were closed
+            # Tabs the browser no longer lists were closed, unless the
+            # browser told us about them after making this list
             for key, tab in list(_tabs.items()):
-                if tab.hub == hub_id and key[1] not in present:
+                if tab.hub == hub_id and key[1] not in present and (not list_at or tab.at <= list_at):
                     del _tabs[key]
 
             hub["polls"] += 1
@@ -287,16 +319,22 @@ class _Handler(BaseHTTPRequestHandler):
                 if data.get("gone"):
                     # A tab closed or left YouTube
                     _tabs.pop(key, None)
+                    _closed[key] = max(_closed.get(key, 0), _number(data.get("at")))
                     if data.get("id") is not None:
                         _results[data["id"]] = data
                     _cond.notify_all()
                     return self._reply(200)
-                if key not in _tabs and self.path == "/ytmusic/volume":
-                    # The reply to a command for a tab already forgotten
+                if self.path not in ("/ytmusic/volume", "/ytmusic/state"):
+                    return self._reply(404)
+                if not _hub_update(hub_id, data) and self.path == "/ytmusic/state":
+                    return self._reply(200)  # an old message about a closed tab
+                if self.path == "/ytmusic/volume":  # the reply to a command
                     _results[data.get("id")] = data
-                    _cond.notify_all()
-                    return self._reply(200)
-            tab = _get_tab(data.get("kind"), data.get("tab"), hub_id)
+                _cond.notify_all()
+                return self._reply(200)
+
+            # The userscript: each tab polls for itself
+            tab = _get_tab(data.get("kind"), data.get("tab"))
             if "video" in data:
                 tab.has_video = bool(data["video"])
             if self.path == "/ytmusic/volume":  # the reply to any command
