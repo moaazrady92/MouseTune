@@ -1,5 +1,9 @@
 import sys
 import os
+
+import applog
+
+applog.start()  # first, so it catches errors in everything below
 import webbrowser
 import win32api
 import win32event
@@ -9,11 +13,14 @@ from PyQt6.QtWidgets import QApplication, QSystemTrayIcon, QMenu
 from PyQt6.QtGui import QAction, QActionGroup, QIcon
 
 from main import start_controller
+from settings_window import SettingsWindow
 from startup import is_startup_enabled, set_startup, sync_startup
 import media_session
 import ytmusic_bridge
 
-# Only one copy may run: two mouse hooks would fire every command twice
+# Only one copy may run: two mouse hooks would fire every command twice.
+# (The app used to be called SpotifyMouse; keeping the old name here also
+# stops an old copy from running next to a new one.)
 instance_mutex = win32event.CreateMutex(None, False, "SpotifyMouse_SingleInstance")
 if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
     sys.exit(0)
@@ -33,7 +40,7 @@ app.setWindowIcon(QIcon(ICON_PATH))
 
 tray = QSystemTrayIcon()
 tray.setIcon(QIcon(ICON_PATH))
-tray.setToolTip("Spotify Mouse Controller")
+tray.setToolTip("MouseTune")
 
 menu = QMenu()
 
@@ -50,13 +57,13 @@ startup_action.toggled.connect(set_startup)
 
 # Opens the userscript in the default browser; a userscript manager
 # (Violentmonkey/Tampermonkey) then offers to install it
-ytmusic_action = QAction("Install YouTube Music Volume Script")
+ytmusic_action = QAction("Install Browser Script (YouTube, YouTube Music)")
 ytmusic_action.triggered.connect(lambda: webbrowser.open(ytmusic_bridge.SCRIPT_URL))
 
 exit_action = QAction("Exit")
 exit_action.triggered.connect(app.quit)
 
-# What Mouse 5, skipping and volume scrolling control; pressing both side
+# What the mouse's music controls work on; pressing both side
 # buttons together switches it too
 mode_menu = QMenu("Mouse Controls")
 mode_group = QActionGroup(mode_menu)
@@ -69,6 +76,11 @@ for mode, label in (("music", "Music (Spotify, YouTube Music)"), ("video", "Vide
     mode_menu.addAction(action)
     mode_actions[mode] = action
 
+settings_action = QAction("Settings…")
+settings_action.triggered.connect(lambda: settings_window.open())
+
+menu.addAction(settings_action)
+menu.addSeparator()
 menu.addAction(show_action)
 menu.addAction(hide_action)
 menu.addSeparator()
@@ -85,13 +97,25 @@ tray.show()
 widget = SpotifyWidget()
 widget.show()
 
-# Keep the tray menu's tick in step when Mouse 5 switches the mode
+settings_window = SettingsWindow(widget)
+# Double-clicking the tray icon opens Settings too
+tray.activated.connect(
+    lambda reason: settings_window.open() if reason == QSystemTrayIcon.ActivationReason.DoubleClick else None
+)
+
+# The tray's own "Start with Windows" tick stays in step with Settings
+settings_window.startup.toggled.connect(
+    lambda on: (startup_action.blockSignals(True), startup_action.setChecked(on), startup_action.blockSignals(False))
+)
+
+# Keep the tray menu's tick in step when the mouse switches the mode
 widget.mode_changed.connect(lambda mode: mode_actions[mode].setChecked(True))
 
 ytmusic_server = ytmusic_bridge.start()
 mouse_listener = start_controller(
     on_volume=widget.volume_changed.emit,
     on_mode=widget.mode_changed.emit,
+    on_seek=widget.seek_changed.emit,
 )
 
 sys.exit(app.exec())

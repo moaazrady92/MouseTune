@@ -113,9 +113,9 @@ def _slider(exe):
     return slider
 
 
-def change_volume(exe, direction):
-    """Move the app's own volume slider one step up (direction > 0) or
-    down. Returns the new level in percent, or None if the slider can't
+def change_volume(exe, delta):
+    """Move the app's own volume slider by delta (0-1 of its range).
+    Returns the new level in percent, or None if the slider can't
     be reached (e.g. the app's window is closed to the tray)."""
     try:
         slider = _slider(exe)
@@ -123,7 +123,7 @@ def change_volume(exe, direction):
             return None
 
         low, high = slider.CurrentMinimum, slider.CurrentMaximum
-        step = slider.CurrentSmallChange or (high - low) / 10
+
 
         # The app applies a new value a moment after SetValue, so reading
         # it straight back is stale; during quick scrolling, build on the
@@ -134,7 +134,7 @@ def change_volume(exe, direction):
         else:
             current = slider.CurrentValue
 
-        value = current + (step if direction > 0 else -step)
+        value = current + delta * (high - low)
         value = round(min(max(value, low), high), 4)
 
         slider.SetValue(value)

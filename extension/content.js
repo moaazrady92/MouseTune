@@ -1,6 +1,20 @@
 (function () {
   'use strict';
 
+  // A page can be given this script twice: by the browser, and by the
+  // background when the extension is installed while the page loads. Two
+  // copies would do every command twice. (A copy left over from before an
+  // update no longer has a working connection, so it doesn't count.)
+  if (globalThis.mouseTuneIsRunning?.()) return;
+  const runtime = chrome.runtime;
+  globalThis.mouseTuneIsRunning = () => {
+    try {
+      return !!runtime.id;
+    } catch (e) {
+      return false;
+    }
+  };
+
   // "music" on YouTube Music, "video" on YouTube, so MouseTune can control
   // a song and a video separately even when both play in one browser
   const KIND = location.hostname === 'music.youtube.com' ? 'music' : 'video';
@@ -48,12 +62,31 @@
     }
   }
 
+  // YouTube Music's newer player has an ordinary slider in a popup. Moving
+  // it (rather than the video's volume) makes the level last across songs.
+  function changeNewMusicVolume(step) {
+    const video = mainVideo();
+    if (!video) return null;
+    const slider = document.querySelector('ytmusic-miniplayer slider-shape input[type="range"], [class*="VolumePopup"] input[type="range"]');
+    const before = slider ? Number(slider.value) : video.volume * 100;
+    const level = Math.min(100, Math.max(0, Math.round(before + step)));
+    if (slider) {
+      slider.value = String(level);
+      slider.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      slider.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+    } else {
+      video.volume = level / 100;
+    }
+    if (step > 0) video.muted = false;
+    return level;
+  }
+
   async function changeVolume(step) {
     if (!step) return null;
 
     if (KIND === 'music') {
       const slider = document.querySelector('ytmusic-player-bar #volume-slider');
-      if (!slider) return null;
+      if (!slider) return changeNewMusicVolume(step);
       pressArrows(slider, step, 1); // the slider updates right away
       const level = Number(slider.getAttribute('aria-valuenow'));
       return Number.isFinite(level) ? level : null;
@@ -75,7 +108,7 @@
   function togglePlay() {
     // The player's own page follows the video element's play/pause
     const video = mainVideo();
-    if (!video) return KIND === 'music' && click('ytmusic-player-bar #play-pause-button');
+    if (!video) return KIND === 'music' && click('ytmusic-player-bar #play-pause-button, .ytmusicPlayerControlsPlayPauseButton button');
     if (!hasVideo()) return false;
     if (video.paused) video.play().catch(() => {});
     else video.pause();
@@ -83,12 +116,12 @@
   }
 
   function next() {
-    if (KIND === 'music') return click('ytmusic-player-bar .next-button');
+    if (KIND === 'music') return click('ytmusic-player-bar .next-button, .ytmusicPlayerControlsNextButton button');
     return click('#movie_player .ytp-next-button');
   }
 
   function previous() {
-    if (KIND === 'music') return click('ytmusic-player-bar .previous-button');
+    if (KIND === 'music') return click('ytmusic-player-bar .previous-button, .ytmusicPlayerControlsPreviousButton button');
     const prev = document.querySelector('#movie_player .ytp-prev-button');
     if (prev && prev.offsetParent !== null) {
       prev.click(); // in a playlist
@@ -98,6 +131,14 @@
     if (!video) return false;
     video.currentTime = 0; // otherwise start the video over
     return true;
+  }
+
+  function seek(seconds) {
+    // Jump forwards or back in the song or video
+    const video = mainVideo();
+    if (!video || !hasVideo() || !Number.isFinite(video.duration)) return { done: false };
+    video.currentTime = Math.min(Math.max(0, video.currentTime + Number(seconds || 0)), video.duration - 0.5);
+    return { done: true, position: video.currentTime, duration: video.duration };
   }
 
   async function run(command) {
@@ -110,6 +151,8 @@
         return { done: next() };
       case 'previous':
         return { done: previous() };
+      case 'seek':
+        return seek(command.seconds);
       default:
         return { done: false };
     }

@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         SpotifyMouse: YouTube Music and YouTube controls
+// @name         MouseTune: YouTube Music and YouTube controls
 // @namespace    https://github.com/moaazrady92/SpotifyMouse
-// @version      1.3
-// @description  Lets SpotifyMouse play/pause, skip and change the volume of YouTube Music and YouTube with your side mouse buttons.
+// @version      1.4
+// @description  Lets MouseTune play/pause, skip, seek and change the volume of YouTube Music and YouTube with your side mouse buttons.
 // @match        https://music.youtube.com/*
 // @match        https://www.youtube.com/*
 // @grant        GM_xmlhttpRequest
@@ -12,8 +12,8 @@
 // @inject-into  content
 // @run-at       document-idle
 // @noframes
-// @downloadURL  https://raw.githubusercontent.com/moaazrady92/SpotifyMouse/master/ytmusic/spotify-mouse-ytmusic.user.js
-// @updateURL    https://raw.githubusercontent.com/moaazrady92/SpotifyMouse/master/ytmusic/spotify-mouse-ytmusic.user.js
+// @downloadURL  https://raw.githubusercontent.com/moaazrady92/MouseTune/master/ytmusic/spotify-mouse-ytmusic.user.js
+// @updateURL    https://raw.githubusercontent.com/moaazrady92/MouseTune/master/ytmusic/spotify-mouse-ytmusic.user.js
 // ==/UserScript==
 
 // Same logic as extension/content.js; only send() differs.
@@ -28,7 +28,7 @@
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  // SpotifyMouse's local server; it only listens on this PC
+  // MouseTune's local server; it only listens on this PC
   const SERVER = 'http://127.0.0.1:47821';
 
   // Violentmonkey/Tampermonkey use GM_xmlhttpRequest; Greasemonkey 4 and
@@ -99,12 +99,31 @@
     }
   }
 
+  // YouTube Music's newer player has an ordinary slider in a popup. Moving
+  // it (rather than the video's volume) makes the level last across songs.
+  function changeNewMusicVolume(step) {
+    const video = mainVideo();
+    if (!video) return null;
+    const slider = document.querySelector('ytmusic-miniplayer slider-shape input[type="range"], [class*="VolumePopup"] input[type="range"]');
+    const before = slider ? Number(slider.value) : video.volume * 100;
+    const level = Math.min(100, Math.max(0, Math.round(before + step)));
+    if (slider) {
+      slider.value = String(level);
+      slider.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      slider.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+    } else {
+      video.volume = level / 100;
+    }
+    if (step > 0) video.muted = false;
+    return level;
+  }
+
   async function changeVolume(step) {
     if (!step) return null;
 
     if (KIND === 'music') {
       const slider = document.querySelector('ytmusic-player-bar #volume-slider');
-      if (!slider) return null;
+      if (!slider) return changeNewMusicVolume(step);
       pressArrows(slider, step, 1); // the slider updates right away
       const level = Number(slider.getAttribute('aria-valuenow'));
       return Number.isFinite(level) ? level : null;
@@ -126,7 +145,7 @@
   function togglePlay() {
     // The player's own page follows the video element's play/pause
     const video = mainVideo();
-    if (!video) return KIND === 'music' && click('ytmusic-player-bar #play-pause-button');
+    if (!video) return KIND === 'music' && click('ytmusic-player-bar #play-pause-button, .ytmusicPlayerControlsPlayPauseButton button');
     if (!hasVideo()) return false;
     if (video.paused) video.play().catch(() => {});
     else video.pause();
@@ -134,12 +153,12 @@
   }
 
   function next() {
-    if (KIND === 'music') return click('ytmusic-player-bar .next-button');
+    if (KIND === 'music') return click('ytmusic-player-bar .next-button, .ytmusicPlayerControlsNextButton button');
     return click('#movie_player .ytp-next-button');
   }
 
   function previous() {
-    if (KIND === 'music') return click('ytmusic-player-bar .previous-button');
+    if (KIND === 'music') return click('ytmusic-player-bar .previous-button, .ytmusicPlayerControlsPreviousButton button');
     const prev = document.querySelector('#movie_player .ytp-prev-button');
     if (prev && prev.offsetParent !== null) {
       prev.click(); // in a playlist
@@ -149,6 +168,14 @@
     if (!video) return false;
     video.currentTime = 0; // otherwise start the video over
     return true;
+  }
+
+  function seek(seconds) {
+    // Jump forwards or back in the song or video
+    const video = mainVideo();
+    if (!video || !hasVideo() || !Number.isFinite(video.duration)) return { done: false };
+    video.currentTime = Math.min(Math.max(0, video.currentTime + Number(seconds || 0)), video.duration - 0.5);
+    return { done: true, position: video.currentTime, duration: video.duration };
   }
 
   async function run(command) {
@@ -161,6 +188,8 @@
         return { done: next() };
       case 'previous':
         return { done: previous() };
+      case 'seek':
+        return seek(command.seconds);
       default:
         return { done: false };
     }
@@ -196,12 +225,23 @@
   }
 
   // Tell MouseTune right away when playback starts or stops
+  let leaving = false;
   const reportState = () =>
-    send('POST', '/ytmusic/state', { kind: KIND, tab: TAB, playing: isPlaying(), video: hasVideo() });
+    leaving || send('POST', '/ytmusic/state', { kind: KIND, tab: TAB, playing: isPlaying(), video: hasVideo() });
   for (const event of ['play', 'playing', 'pause', 'ended', 'loadeddata', 'emptied']) {
     document.addEventListener(event, reportState, true);
   }
   document.addEventListener('yt-navigate-finish', reportState);
+  // ...and when this page closes or reloads, so no command is sent to it
+  window.addEventListener('pagehide', () => {
+    leaving = true;
+    send('POST', '/ytmusic/state', { kind: KIND, tab: TAB, gone: true });
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    leaving = false; // back again, through the Back button
+    reportState();
+  });
 
   listen();
 })();

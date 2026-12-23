@@ -6,11 +6,15 @@ from pynput.keyboard import Controller, Key
 import app_volume
 import in_app_volume
 import media_session
+import settings
 import ytmusic_bridge
 
 keyboard = Controller()
 
-VOLUME_STEP = 0.05
+
+def volume_step():
+    # Fraction per scroll notch (set in Settings, in percent)
+    return settings.get("volume_step") / 100
 
 
 def get_spotify_path():
@@ -38,8 +42,13 @@ def is_spotify_running():
 def open_spotify():
     if not is_spotify_running():
         path = get_spotify_path()
-        if path:
-            subprocess.Popen(path)
+        try:
+            if path:
+                subprocess.Popen(path)
+            else:
+                os.startfile("spotify:")  # the Microsoft Store version
+        except OSError as e:
+            print("Couldn't open Spotify:", e)
 
 
 def tap(key):
@@ -81,7 +90,9 @@ def control_mode_media(tab_action, session_action, fallback_key):
     #   3. anything of that kind
     # With nothing of that kind around, control whatever plays instead.
     mode = media_session.get_mode()
+    tab_connected = False
     try:
+        reloaded = ytmusic_bridge.wait_if_loading(mode)
         tab_connected = ytmusic_bridge.is_connected(mode)
         tab_playing = ytmusic_bridge.is_active(mode)
         has_session = media_session.has_session()
@@ -98,7 +109,7 @@ def control_mode_media(tab_action, session_action, fallback_key):
 
         for handler in order:
             if handler == "tab" and tab_connected:
-                if ytmusic_bridge.control(tab_action, kind=mode):
+                if ytmusic_bridge.control(tab_action, kind=mode, reloaded=reloaded):
                     _last_handler[mode] = "tab"
                     return
             elif handler == "session" and has_session:
@@ -106,8 +117,12 @@ def control_mode_media(tab_action, session_action, fallback_key):
                     _last_handler[mode] = "session"
                     return
     except Exception as e:
-        print("Media control error:", e)
+        print("Media control error:", repr(e))
 
+    if tab_connected:
+        # The right tab is there but busy (loading the next video, say).
+        # Better do nothing than pause or skip something else.
+        return
     control_media(lambda: session_action(any_kind=True), fallback_key)
 
 
@@ -121,6 +136,27 @@ def next_track():
 
 def previous_track():
     control_mode_media("previous", media_session.skip_previous, Key.media_previous)
+
+
+def seek(seconds):
+    # Jump in the song or video of the selected kind. Returns (position,
+    # duration) in seconds, or None if nothing could seek.
+    mode = media_session.get_mode()
+    try:
+        # A playing YouTube tab seeks itself (exact, and works whatever
+        # tab the browser shows Windows); else the Windows media player
+        if ytmusic_bridge.wait_if_loading(mode) or ytmusic_bridge.is_active(mode):
+            result = ytmusic_bridge.seek(seconds, kind=mode)
+            if result:
+                return result
+        result = media_session.seek(seconds)
+        if result:
+            return result
+        if ytmusic_bridge.is_connected(mode):
+            return ytmusic_bridge.seek(seconds, kind=mode)
+    except Exception as e:
+        print("Seek error:", e)
+    return None
 
 
 def switch_mode():
@@ -138,7 +174,7 @@ def change_volume(delta, fallback_key):
         # A playing YouTube Music / YouTube tab of the selected kind moves
         # its own slider, unless the music is Spotify and it's playing
         mode = media_session.get_mode()
-        if ytmusic_bridge.is_active(mode):
+        if ytmusic_bridge.wait_if_loading(mode) or ytmusic_bridge.is_active(mode):
             source = media_session.get_target_source()
             spotify_playing = (
                 source and "spotify" in source.lower() and media_session.is_target_playing()
@@ -173,9 +209,9 @@ def change_volume(delta, fallback_key):
     return None
 
 
-def volume_up():
-    return change_volume(VOLUME_STEP, Key.media_volume_up)
+def volume_up(notches=1):
+    return change_volume(volume_step() * notches, Key.media_volume_up)
 
 
-def volume_down():
-    return change_volume(-VOLUME_STEP, Key.media_volume_down)
+def volume_down(notches=1):
+    return change_volume(-volume_step() * notches, Key.media_volume_down)

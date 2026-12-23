@@ -1,36 +1,49 @@
-# SpotifyMouse
+# MouseTune
 
-A lightweight Windows app that lets you control your music with your mouse buttons and displays a floating "Now Playing" widget with album art.
+A lightweight Windows app that controls your music and videos with your mouse's side buttons and shows a floating "Now Playing" widget with album art. (It used to be called SpotifyMouse.)
 
 Works with any player Windows knows about — Spotify, YouTube Music or anything else in a browser, and other media apps. Commands go to whatever is playing.
 
 ## Features
 
-- **Mouse 4** — Next track (hold to skip) / Open Spotify if nothing is playing
-- **Mouse 5** — Play / Pause
-- **Middle click** (hold) — Previous track
-- **Mouse 4 + Scroll** — Volume of the playing app only, not the whole PC. For Spotify this moves Spotify's own volume slider (10% steps); for YouTube Music it moves YouTube Music's own slider (5% steps, needs the userscript below); for other apps it moves their Volume Mixer slider (in a browser that's the whole browser, not one tab)
-- **Floating widget** — Shows current song, artist, album art, clock, and battery
+Quick taps of the side buttons still go Back and Forward in your browser. Holding or scrolling controls the media:
+
+| Mouse | Does |
+| --- | --- |
+| Tap Mouse 4 / Mouse 5 | Back / Forward, as usual |
+| Hold Mouse 5 | Play / pause (opens Spotify if nothing is playing) |
+| Hold Mouse 4 | Next |
+| Hold the wheel | Previous |
+| Mouse 5 + scroll | Volume of the playing app only, not the whole PC |
+| Mouse 4 + scroll | Seek, 10 seconds per notch |
+| Mouse 4 + Mouse 5 | Switch between controlling the music and the video |
+
+- **Music and video apart**: with the browser extension, a YouTube Music song and a YouTube video playing in the same browser are controlled separately
+- **Works in games**: never takes focus, so it doesn't minimise a fullscreen game; games keep getting the side buttons
+- **Settings**: right-click the tray icon, or double-click it
+- **Floating widget** — Shows the song, artist, album art, progress, clock and battery
 - **System tray icon** — Show/hide widget, exit app
 - **Starts with Windows** — the exe adds itself to startup on first run; untick "Start with Windows" in the tray menu to turn it off
 - Album art background color dynamically matches album cover
 
 ## Installation
 
-1. Download `SpotifyMouse.exe` from [Releases](https://github.com/moaazrady92/SpotifyMouse/releases)
+1. Build `MouseTune.exe` (see [Building from Source](#building-from-source))
 2. Run it — no installation needed
-3. Spotify will auto-detect from `%APPDATA%\Spotify`
+3. Spotify is found by itself, including the Microsoft Store version
 
-### YouTube Music volume (optional)
+### YouTube and YouTube Music
 
-A web page's volume slider can't be moved from outside the browser, so YouTube Music needs a small userscript:
+Nothing outside the browser can reach a web page's own player, so add one of these:
 
-1. Install the [Violentmonkey](https://violentmonkey.github.io/) extension in your browser (Zen/Firefox: from addons.mozilla.org).
-2. With SpotifyMouse running, right-click its tray icon → **Install YouTube Music Volume Script**, or open `http://127.0.0.1:47821/spotify-mouse-ytmusic.user.js` in that browser.
-3. Click **Install** on Violentmonkey's page, then reload any open YouTube Music tabs.
+- **The MouseTune Volume Bridge extension** (in `extension/`, for Chrome, Edge, Firefox, Zen and other browsers based on them), or
+- **The userscript**: install [Violentmonkey](https://violentmonkey.github.io/), then right-click the tray icon and choose **Install Browser Script (YouTube, YouTube Music)**. Reload open YouTube tabs afterwards.
 
-The script talks only to SpotifyMouse on your own PC (`127.0.0.1`). Without it, scrolling changes the browser's Volume Mixer volume instead.
+Both talk only to MouseTune on your own PC (`127.0.0.1`). Without them the app sees the browser as one player, so it can't tell a song from a video in it, and volume changes the whole browser.
 
+### If something goes wrong
+
+Errors are written to `%APPDATA%\SpotifyMouse\log.txt` (the folder kept the app's earlier name).
 ## Building from Source
 
 ```bash
@@ -38,7 +51,7 @@ pip install -r requirements.txt
 pyinstaller spotify_mouse.spec
 ```
 
-The exe will be in `dist/SpotifyMouse.exe`.
+The exe will be in `dist/MouseTune.exe`.
 
 ## Tech Stack
 
