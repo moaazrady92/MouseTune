@@ -138,27 +138,6 @@ def previous_track():
     control_mode_media("previous", media_session.skip_previous, Key.media_previous)
 
 
-def seek(seconds):
-    # Jump in the song or video of the selected kind. Returns (position,
-    # duration) in seconds, or None if nothing could seek.
-    mode = media_session.get_mode()
-    try:
-        # A playing YouTube tab seeks itself (exact, and works whatever
-        # tab the browser shows Windows); else the Windows media player
-        if browser_bridge.wait_if_loading(mode) or browser_bridge.is_active(mode):
-            result = browser_bridge.seek(seconds, kind=mode)
-            if result:
-                return result
-        result = media_session.seek(seconds)
-        if result:
-            return result
-        if browser_bridge.is_connected(mode):
-            return browser_bridge.seek(seconds, kind=mode)
-    except Exception as e:
-        print("Seek error:", e)
-    return None
-
-
 def switch_mode():
     # Returns the new mode
     return media_session.toggle_mode()

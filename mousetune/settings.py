@@ -8,8 +8,7 @@ import threading
 
 DEFAULTS = {
     "volume_step": 5,  # percent per scroll notch
-    "hold_ms": 250,  # a side button / middle click held this long is a music control, shorter is a normal click
-    "seek_step": 10,  # seconds per scroll notch while holding Mouse 4
+    "hold_ms": 250,  # Mouse 4 or the wheel held this long skips; shorter is a normal click
     "remember_mode": True,  # start in the music/video mode used last
     "mode": "music",
     "widget_corner": "bottom-right",
@@ -22,7 +21,6 @@ DEFAULTS = {
 LIMITS = {
     "volume_step": (1, 20),
     "hold_ms": (100, 1000),
-    "seek_step": (2, 60),
 }
 
 CHOICES = {

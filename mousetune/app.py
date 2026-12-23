@@ -115,7 +115,6 @@ def main():
     start_controller(
         on_volume=widget.volume_changed.emit,
         on_mode=widget.mode_changed.emit,
-        on_seek=widget.seek_changed.emit,
     )
 
     sys.exit(app.exec())

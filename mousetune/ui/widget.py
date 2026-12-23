@@ -103,7 +103,6 @@ class NowPlayingWidget(QWidget):
     # Emitted from the mouse controller's thread; Qt delivers it on the GUI thread
     volume_changed = pyqtSignal(int)
     mode_changed = pyqtSignal(str)
-    seek_changed = pyqtSignal(float, float)  # position, duration (seconds)
     settings_changed = pyqtSignal(str)
     # From the worker threads
     song_ready = pyqtSignal(object)  # what's playing (a dict), or None
@@ -115,7 +114,6 @@ class NowPlayingWidget(QWidget):
         self.volume_shown_until = 0
         self.volume_changed.connect(self.show_volume)
         self.mode_changed.connect(self.show_mode)
-        self.seek_changed.connect(self.show_seek)
 
         # Never take focus when it appears: in a fullscreen game that
         # would push the game to the background, just like Alt+Tab.
@@ -454,13 +452,6 @@ class NowPlayingWidget(QWidget):
     def show_volume(self, level):
         self.volume_shown_until = time.monotonic() + 1.5
         self.time_label.setText(f"🔊 {level}%")
-
-    def show_seek(self, position, duration):
-        self.volume_shown_until = time.monotonic() + 1.5
-        self.time_label.setText(f"⏩ {format_time(position)} / {format_time(duration)}")
-        if settings.get("show_progress"):
-            self.progress.set_timeline(position, duration, time.monotonic())
-            self.set_progress_visible(True)
 
     def show_mode(self, mode):
         # Say what the mouse now controls; pop the widget up briefly if

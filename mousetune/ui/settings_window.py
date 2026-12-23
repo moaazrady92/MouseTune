@@ -13,12 +13,10 @@ from mousetune import settings
 from mousetune.startup import is_startup_enabled, set_startup
 
 CONTROLS = [
-    ("Tap Mouse 4 / Mouse 5", "Back / Forward, as usual"),
-    ("Hold Mouse 5", "Play / pause"),
-    ("Hold Mouse 4", "Next track"),
+    ("Click Mouse 5", "Play / pause"),
+    ("Hold Mouse 4", "Next track, or open Spotify"),
     ("Hold the wheel", "Previous track"),
-    ("Hold Mouse 5 + scroll", "Volume"),
-    ("Hold Mouse 4 + scroll", "Jump back / forwards"),
+    ("Hold Mouse 4 or 5 + scroll", "Volume"),
     ("Mouse 4 + Mouse 5 together", "Switch music / video"),
 ]
 
@@ -105,8 +103,6 @@ class SettingsWindow(QWidget):
         form = self.form(layout)
         self.volume_step = self.spin(1, 20, 1, " %", "volume_step")
         form.addRow("Volume change per scroll", self.volume_step)
-        self.seek_step = self.spin(2, 60, 1, " s", "seek_step")
-        form.addRow("Jump per scroll", self.seek_step)
         self.hold = self.spin(100, 1000, 50, " ms", "hold_ms")
         form.addRow("A hold is at least", self.hold)
         self.mode = QComboBox()

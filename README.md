@@ -10,13 +10,23 @@
   Free, for Windows 11 (Windows 10 should work too). Nothing to install, just run it.
 </p>
 
-Skip a song, pause a video or turn down the music without leaving your game, tab or document. MouseTune puts it all on the two side buttons of your mouse, and your browser's Back and Forward keep working.
+Skip a song, pause a video or turn down the music without leaving your game, tab or document. MouseTune puts it all on the side buttons and wheel of your mouse.
 
 ## The controls
 
 <p align="center">
-  <img src="docs/controls.svg" alt="Hold Mouse 5: play or pause. Mouse 5 and scroll: volume. Hold Mouse 4: next. Mouse 4 and scroll: jump 10 seconds. Hold the wheel: previous. Mouse 4 and 5 together: switch between music and video. Quick taps still go Back and Forward." width="820">
+  <img src="docs/controls.svg" alt="All the mouse controls, also listed in the table below" width="820">
 </p>
+
+| Do this | To get this |
+| --- | --- |
+| **Click Mouse 5** (front side button) | Play / pause |
+| **Hold Mouse 4** (back side button) | Next song or video. Opens Spotify if nothing is playing |
+| **Hold the wheel** | Previous song or video |
+| **Hold Mouse 4 or 5 + scroll** | Volume of the player, not the whole PC |
+| **Mouse 4 + Mouse 5 together** | Switch between controlling music and video |
+
+In a browser, a quick click of Mouse 4 still goes Back. A quick click of Mouse 5 goes Forward as well as playing or pausing; hold it a moment to only play or pause.
 
 ## Why you'll like it
 
@@ -29,7 +39,7 @@ Skip a song, pause a video or turn down the music without leaving your game, tab
 ## Get started
 
 1. **[Download MouseTune.exe](https://github.com/moaazrady92/MouseTune/releases/latest/download/MouseTune.exe)** and run it. It appears in the tray, next to the clock.
-2. Play something, then hold the forward side button to pause it.
+2. Play something, then click the front side button to pause it.
 3. Using YouTube or YouTube Music? Add the [browser helper](#youtube-and-youtube-music) below.
 
 > [!NOTE]
@@ -54,7 +64,7 @@ The helper talks only to MouseTune on your own PC.
 
 Double-click the tray icon to change:
 
-- how much one scroll changes the volume or jumps
+- how much one scroll changes the volume
 - how long a hold is
 - which corner the widget sits in, and what it shows
 - what happens during games
@@ -84,7 +94,7 @@ run.py               starts the app
 mousetune/
   app.py             tray icon and start-up
   mouse.py           listens to the mouse and runs commands
-  gestures.py        tells taps, holds and scrolls apart
+  gestures.py        tells clicks, holds and scrolls apart
   players/           Spotify, browser tabs, Windows players, volume, covers
   ui/                the widget and the Settings window
 browser/

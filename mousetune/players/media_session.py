@@ -286,42 +286,6 @@ def get_now_playing():
     return _run(_now_playing())
 
 
-# Where the last seek went, per player: players take a moment to report
-# a new position, so quick scrolls build on this instead
-_last_seek = {}
-
-
-async def _seek(seconds):
-    global _last_source
-    session = await _pick_session() or await _pick_session(any_kind=True)
-    if not session:
-        return None
-    position, duration = _timeline(session)
-    if duration <= 0:
-        return None  # the player doesn't say how long it is
-
-    source = session.source_app_user_model_id
-    previous = _last_seek.get(source)
-    if previous and time.monotonic() - previous[1] < 3:
-        target, at = previous
-        position = target + ((time.monotonic() - at) if _is_playing(session) else 0)
-    target = min(max(position + seconds, 0.0), max(duration - 1, 0.0))
-
-    start = session.get_timeline_properties().start_time.total_seconds()
-    ticks = int((start + target) * 10_000_000)  # 100 ns units
-    if not await session.try_change_playback_position_async(ticks):
-        return None
-    _last_seek[source] = (target, time.monotonic())
-    _last_source = source
-    return target, duration
-
-
-def seek(seconds):
-    """Jump forwards (or back, if negative) in what the mouse controls.
-    Returns (position, duration) in seconds, or None if it can't."""
-    return _run(_seek(seconds))
-
-
 async def _thumbnail(source):
     session = await _pick_session(source)
     if not session:

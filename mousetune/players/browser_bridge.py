@@ -309,16 +309,6 @@ def change_volume(step, kind="music", timeout=1.5):
     return handled, reply.get("level") if handled else None
 
 
-def seek(seconds, kind="music", timeout=1.5):
-    """Ask the tab to jump forwards (or back, if negative) by seconds.
-    Returns (position, duration) in seconds, or None if no tab did it
-    (also when its extension or userscript is older than seeking)."""
-    handled, reply = _send(kind, {"action": "seek", "seconds": seconds}, timeout)
-    if not handled or reply.get("position") is None:
-        return None
-    return float(reply["position"]), float(reply.get("duration") or 0)
-
-
 def control(action, kind="music", timeout=1.5, reloaded=False):
     """Ask the tab to "toggle" play/pause, or go to the "next"/"previous"
     track or video. reloaded: what wait_if_loading returned just before.

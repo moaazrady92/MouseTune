@@ -1,19 +1,17 @@
 # What the mouse buttons do, decided from the raw button events. Kept apart
 # from the Windows hook so it can be tested without a real mouse.
 #
-#   Tap Mouse 4 / Mouse 5        Back / Forward, as usual (the click is
-#                                held back, then passed on when let go)
-#   Hold Mouse 5                 Play / pause
-#   Hold Mouse 4                 Next track
+#   Click Mouse 5                Play / pause (a quick click also goes
+#                                Forward in a browser, as usual)
+#   Hold Mouse 4                 Next track; a quick click goes Back
 #   Hold the wheel (middle)      Previous track
-#   Hold Mouse 5 + scroll        Volume
-#   Hold Mouse 4 + scroll        Jump back / forwards in the song or video
+#   Hold Mouse 4 or 5 + scroll   Volume
 #   Mouse 4 + Mouse 5 together   Switch between music and video (either
 #                                order; they needn't be exactly together)
 #
-# A side-button press that turns into a music control never reaches the
-# window under the cursor, so the browser doesn't go Back or Forward and
-# the page doesn't scroll. During a fullscreen game nothing is held back:
+# Side buttons are held back until they're let go. Only a quick click is then
+# passed on, so holding, scrolling or pressing both doesn't also go Back or
+# Forward, and the page doesn't scroll. During a fullscreen game nothing is held back:
 # the game gets every click as usual and holds still work.
 
 BACK, FORWARD, MIDDLE = "x1", "x2", "middle"
@@ -24,8 +22,6 @@ NEXT = "next"
 PREVIOUS = "previous"
 VOLUME_UP = "volume_up"
 VOLUME_DOWN = "volume_down"
-SEEK_FORWARD = "seek_forward"
-SEEK_BACK = "seek_back"
 SWITCH = "switch"
 REPLAY = "replay"  # pass the tap on: ("replay", "x1") or ("replay", "x2")
 
@@ -57,7 +53,7 @@ class Gestures:
             self.held.pop(button)
         if self.held:
             # Both side buttons: switch music / video, and nothing else. Not
-            # if the first one was already scrolled with (volume or seek).
+            # if the first one was already scrolled with (volume).
             switch = not any(press["used"] for press in self.held.values())
             for press in self.held.values():
                 press["used"] = True
@@ -77,10 +73,14 @@ class Gestures:
         block = not press["game"]
         if press["used"]:
             return block, []
-        if now - press["at"] >= self.hold_time():
-            return block, [PLAY_PAUSE if button == FORWARD else NEXT]
-        # A quick tap: Back / Forward. A game already got the real click.
-        return block, [] if press["game"] else [(REPLAY, button)]
+        held = now - press["at"] >= self.hold_time()
+        if button == FORWARD:
+            actions = [PLAY_PAUSE]
+        else:
+            actions = [NEXT] if held else []
+        if not held and not press["game"]:
+            actions.append((REPLAY, button))  # a game already got the real click
+        return block, actions
 
     def wheel(self, delta, now):
         """Scrolled by delta (120 per notch; + up / away, - towards you).
@@ -99,10 +99,7 @@ class Gestures:
         self.wheel_rest = total - notches * 120
         if len(self.held) > 1 or not notches:
             return block, []
-        if FORWARD in self.held:
-            action = VOLUME_UP if notches > 0 else VOLUME_DOWN
-        else:
-            action = SEEK_FORWARD if notches > 0 else SEEK_BACK
+        action = VOLUME_UP if notches > 0 else VOLUME_DOWN
         return block, [action] * min(abs(notches), 10)
 
     def middle_down(self, now, game):

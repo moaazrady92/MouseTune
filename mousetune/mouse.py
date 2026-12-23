@@ -14,7 +14,6 @@ from mousetune.players.control import (
     previous_track,
     volume_up,
     volume_down,
-    seek,
     is_spotify_running,
     has_media_player,
     switch_mode
@@ -25,8 +24,8 @@ from mousetune import settings
 
 
 def hold_time():
-    # How long a side button / the wheel must be held to be a music
-    # control rather than a normal click (set in Settings)
+    # How long Mouse 4 or the wheel must be held to skip, rather than
+    # being a normal click (set in Settings)
     return settings.get("hold_ms") / 1000
 
 
@@ -36,7 +35,7 @@ def hold_time():
 commands = queue.Queue()
 
 # Scrolls waiting in the queue are added up and done as one
-REPEATABLE = {gestures.VOLUME_UP, gestures.VOLUME_DOWN, gestures.SEEK_FORWARD, gestures.SEEK_BACK}
+REPEATABLE = {gestures.VOLUME_UP, gestures.VOLUME_DOWN}
 replays = queue.Queue()
 
 gesture_state = gestures.Gestures(hold_time)
@@ -46,9 +45,6 @@ volume_callback = None
 
 # Called with the new mode ("music" or "video") after switching
 mode_callback = None
-
-# Called with (position, duration) in seconds after a seek
-seek_callback = None
 
 # Whether a fullscreen game is in front, checked off the hook's thread
 # (the check is too slow to run on every click)
@@ -162,20 +158,12 @@ def change_volume(action, notches=1):
         volume_callback(level)
 
 
-def seek_by(notches):
-    result = seek(notches * settings.get("seek_step"))
-    if result and seek_callback:
-        seek_callback(*result)
-
-
 ACTIONS = {
     gestures.PLAY_PAUSE: ("Play/Pause", play_pause),
     gestures.NEXT: (None, next_or_open),
     gestures.PREVIOUS: ("Previous Track", previous_track),
     gestures.VOLUME_UP: (None, lambda n=1: change_volume(volume_up, n)),
     gestures.VOLUME_DOWN: (None, lambda n=1: change_volume(volume_down, n)),
-    gestures.SEEK_FORWARD: (None, lambda n=1: seek_by(n)),
-    gestures.SEEK_BACK: (None, lambda n=1: seek_by(-n)),
     gestures.SWITCH: (None, switch_and_report),
 }
 
@@ -276,11 +264,10 @@ def restart_hook():
         old.stop()
 
 
-def start_controller(on_volume=None, on_mode=None, on_seek=None):
-    global volume_callback, mode_callback, seek_callback
+def start_controller(on_volume=None, on_mode=None):
+    global volume_callback, mode_callback
     volume_callback = on_volume
     mode_callback = on_mode
-    seek_callback = on_seek
 
     for worker in (run_commands, run_replays, watch_for_games, watch_hook):
         threading.Thread(target=worker, daemon=True).start()
