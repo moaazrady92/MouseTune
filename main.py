@@ -14,11 +14,9 @@ from spotify_controller import (
     has_media_player,
     switch_mode
 )
+from fullscreen import game_in_foreground
 
 HOLD_TIME = 0.25
-
-# Holding Mouse 5 this long switches between controlling music and video
-SWITCH_HOLD_TIME = 0.6
 
 SIDE_BUTTONS = (mouse.Button.x1, mouse.Button.x2)
 
@@ -32,6 +30,9 @@ commands = queue.Queue()
 press_times = {}
 held_buttons = set()
 scrolled_buttons = set()
+# Side buttons pressed together (to switch music/video): their own
+# actions are skipped when they're let go
+chord_buttons = set()
 
 # Called with the app's new volume (percent) so the widget can show it
 volume_callback = None
@@ -52,6 +53,9 @@ def next_or_open():
     if has_media_player() or is_spotify_running():
         print("Next Track")
         next_track()
+    elif game_in_foreground():
+        # Spotify's window would pop up and push the game to the background
+        print("Not opening Spotify over a fullscreen game")
     else:
         print("Opening Spotify")
         open_spotify()
@@ -82,12 +86,22 @@ def on_click(x, y, button, pressed):
         press_times[button] = time.monotonic()
 
         if button in SIDE_BUTTONS:
+            # Both side buttons down together: switch music/video
+            if held_buttons and not chord_buttons and button not in held_buttons:
+                chord_buttons.update(held_buttons | {button})
+                commands.put((None, switch_and_report))
             held_buttons.add(button)
             scrolled_buttons.discard(button)
         return
 
     held_time = time.monotonic() - press_times.pop(button, time.monotonic())
     held_buttons.discard(button)
+
+    # Buttons used to switch music/video shouldn't also skip/pause
+    if button in chord_buttons:
+        chord_buttons.discard(button)
+        scrolled_buttons.discard(button)
+        return
 
     # A side button held for volume scrolling shouldn't also skip/pause
     if button in scrolled_buttons:
@@ -99,12 +113,9 @@ def on_click(x, y, button, pressed):
         if held_time >= HOLD_TIME:
             commands.put((None, next_or_open))
 
-    # Mouse 5 / Play-Pause; hold it to switch between music and video
+    # Mouse 5 / Play-Pause
     elif button == mouse.Button.x2:
-        if held_time >= SWITCH_HOLD_TIME:
-            commands.put((None, switch_and_report))
-        else:
-            commands.put(("Play/Pause", play_pause))
+        commands.put(("Play/Pause", play_pause))
 
     # Middle Click / Previous Track
     elif button == mouse.Button.middle:

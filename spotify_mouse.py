@@ -56,8 +56,8 @@ ytmusic_action.triggered.connect(lambda: webbrowser.open(ytmusic_bridge.SCRIPT_U
 exit_action = QAction("Exit")
 exit_action.triggered.connect(app.quit)
 
-# What Mouse 5, skipping and volume scrolling control; holding Mouse 5
-# switches it too
+# What Mouse 5, skipping and volume scrolling control; pressing both side
+# buttons together switches it too
 mode_menu = QMenu("Mouse Controls")
 mode_group = QActionGroup(mode_menu)
 mode_actions = {}

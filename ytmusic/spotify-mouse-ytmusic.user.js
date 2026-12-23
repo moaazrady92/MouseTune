@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SpotifyMouse: YouTube Music and YouTube controls
 // @namespace    https://github.com/moaazrady92/SpotifyMouse
-// @version      1.2
+// @version      1.3
 // @description  Lets SpotifyMouse play/pause, skip and change the volume of YouTube Music and YouTube with your side mouse buttons.
 // @match        https://music.youtube.com/*
 // @match        https://www.youtube.com/*
@@ -67,6 +67,16 @@
     return !!video && !video.paused && !video.ended;
   }
 
+  // YouTube keeps an empty player around on pages without a video (the
+  // home page, search); such tabs shouldn't get play/pause commands
+  function hasVideo() {
+    if (KIND === 'music') return true;
+    if (/^\/(watch|shorts\/|live\/)/.test(location.pathname)) return true;
+    // The miniplayer keeps a video going while browsing other pages
+    const video = mainVideo();
+    return !!video && (isPlaying() || (video.readyState > 0 && video.currentTime > 0));
+  }
+
   function click(selector) {
     const button = document.querySelector(selector);
     if (!button) return false;
@@ -117,6 +127,7 @@
     // The player's own page follows the video element's play/pause
     const video = mainVideo();
     if (!video) return KIND === 'music' && click('ytmusic-player-bar #play-pause-button');
+    if (!hasVideo()) return false;
     if (video.paused) video.play().catch(() => {});
     else video.pause();
     return true;
@@ -157,7 +168,13 @@
 
   async function listen() {
     for (;;) {
-      const text = await send('GET', `/ytmusic/next?kind=${KIND}&tab=${TAB}&playing=${isPlaying() ? 1 : 0}`);
+      // Pages without a video don't hold a connection open: browsers allow
+      // only a few to one address, and other tabs need them
+      if (!hasVideo()) {
+        await sleep(2000);
+        continue;
+      }
+      const text = await send('GET', `/ytmusic/next?kind=${KIND}&tab=${TAB}&playing=${isPlaying() ? 1 : 0}&video=1`);
 
       if (text === null || text === undefined) {
         await sleep(5000); // MouseTune isn't running; try again later
@@ -174,14 +191,17 @@
       // No timers before replying: browsers slow timers in background
       // tabs (where YouTube Music usually is) to once a second or less
       const result = await run(command);
-      send('POST', '/ytmusic/volume', { id: command.id, kind: KIND, tab: TAB, playing: isPlaying(), ...result });
+      send('POST', '/ytmusic/volume', { id: command.id, kind: KIND, tab: TAB, playing: isPlaying(), video: hasVideo(), ...result });
     }
   }
 
   // Tell MouseTune right away when playback starts or stops
-  const reportState = () => send('POST', '/ytmusic/state', { kind: KIND, tab: TAB, playing: isPlaying() });
-  document.addEventListener('play', reportState, true);
-  document.addEventListener('pause', reportState, true);
+  const reportState = () =>
+    send('POST', '/ytmusic/state', { kind: KIND, tab: TAB, playing: isPlaying(), video: hasVideo() });
+  for (const event of ['play', 'playing', 'pause', 'ended', 'loadeddata', 'emptied']) {
+    document.addEventListener(event, reportState, true);
+  }
+  document.addEventListener('yt-navigate-finish', reportState);
 
   listen();
 })();

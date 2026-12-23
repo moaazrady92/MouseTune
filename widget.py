@@ -4,8 +4,11 @@ from PyQt6.QtGui import QPixmap, QPainter, QColor, QLinearGradient, QBrush
 import requests
 import psutil
 import datetime
+import threading
 import time
+import winsound
 
+from fullscreen import game_in_foreground
 from now_playing import get_current_song
 from spotify_api import get_album_art_url
 from media_session import get_thumbnail
@@ -107,11 +110,15 @@ class SpotifyWidget(QWidget):
         self.volume_changed.connect(self.show_volume)
         self.mode_changed.connect(self.show_mode)
 
+        # Never take focus when it appears: in a fullscreen game that
+        # would push the game to the background, just like Alt+Tab
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool
+            | Qt.WindowType.WindowDoesNotAcceptFocus
         )
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
 
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
@@ -294,6 +301,13 @@ class SpotifyWidget(QWidget):
         self.volume_shown_until = time.monotonic() + 2.5
         self.time_label.setText("🎵 Controlling music" if mode == "music" else "🎬 Controlling video")
 
+        if game_in_foreground():
+            # Nothing may appear over a fullscreen game; say it with a
+            # sound instead: two rising tones for music, one low for video
+            tones = [(880, 90), (1320, 90)] if mode == "music" else [(440, 160)]
+            threading.Thread(target=lambda: [winsound.Beep(f, d) for f, d in tones], daemon=True).start()
+            return
+
         if not self.isVisible() and not self.user_hidden:
             self.show()
             QTimer.singleShot(2500, self._hide_if_idle)
@@ -316,7 +330,11 @@ class SpotifyWidget(QWidget):
             self.current_song = None
             return
 
-        if not self.user_hidden:
+        if game_in_foreground():
+            # Stay out of the way of fullscreen games
+            if self.isVisible():
+                self.hide()
+        elif not self.user_hidden and not self.isVisible():
             self.show()
 
         song_key = f"{info['source']}_{info['title']}_{info['artist']}"

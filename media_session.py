@@ -22,7 +22,8 @@ _manager_lock = threading.Lock()
 _last_source = None
 
 # What the mouse controls: "music" (Spotify, YouTube Music) or "video"
-# (YouTube and every other player). Switched by holding Mouse 5.
+# (YouTube and every other player). Switched by pressing both
+# side buttons (Mouse 4 + Mouse 5) together.
 MODES = ("music", "video")
 _mode = "music"
 

@@ -33,13 +33,22 @@ _ids = itertools.count(1)
 _results = {}
 
 
+# The extension (1.1+) keeps one connection per browser (a "hub") and
+# passes commands on to its tabs; the userscript polls from each tab.
+# Hub id -> {"polls": open polls, "seen": last heard from}
+_hubs = {}
+
+
 class _Tab:
-    def __init__(self):
+    def __init__(self, kind, hub=None):
+        self.kind = kind
+        self.hub = hub  # the browser's hub id, or None for a polling tab
         self.pending = None  # command dict waiting for the page to pick up
         self.waiting_polls = 0
         self.last_seen = 0.0
         self.playing = False
         self.last_played = 0.0  # when it last reported playing
+        self.has_video = True  # e.g. YouTube's home page has none
 
     def seen(self, playing=None):
         self.last_seen = time.monotonic()
@@ -49,10 +58,13 @@ class _Tab:
             self.last_played = self.last_seen
 
     def connected(self):
+        if self.hub is not None:
+            hub = _hubs.get(self.hub)
+            return bool(hub) and (hub["polls"] > 0 or time.monotonic() - hub["seen"] < CONNECTED_GRACE)
         return self.waiting_polls > 0 or time.monotonic() - self.last_seen < CONNECTED_GRACE
 
 
-_tabs = {}  # (kind, tab id) -> _Tab
+_tabs = {}  # (hub id or kind, tab id) -> _Tab
 
 
 def _kind(value):
@@ -60,70 +72,85 @@ def _kind(value):
     return value if value in KINDS else "music"
 
 
-def _get_tab(kind, tab_id):
+def _get_tab(kind, tab_id, hub=None):
     now = time.monotonic()
     for key, tab in list(_tabs.items()):
         if not tab.waiting_polls and now - tab.last_seen > FORGET_AFTER:
             del _tabs[key]
-    return _tabs.setdefault((_kind(kind), tab_id or ""), _Tab())
+    key = (hub if hub is not None else _kind(kind), str(tab_id or ""))
+    tab = _tabs.get(key)
+    if tab is None:
+        tab = _tabs[key] = _Tab(_kind(kind), hub)
+    elif hub is not None and kind:
+        tab.kind = _kind(kind)  # a tab can go from YouTube to YouTube Music
+    return tab
 
 
-def _target(kind):
-    # The tab of this kind that commands go to, or None
-    tabs = [t for (k, _), t in _tabs.items() if k == _kind(kind) and t.connected()]
-    if not tabs:
-        return None
-    return max(tabs, key=lambda t: (t.playing, t.last_played, t.last_seen))
+def _candidates(kind):
+    # Tabs of this kind that commands may go to, best first: the one
+    # playing, then the one that played last (to resume it), then the
+    # most recently seen. Tabs without a video (YouTube's home page) are
+    # left out.
+    tabs = [t for t in _tabs.values() if t.kind == _kind(kind) and t.connected() and t.has_video]
+    return sorted(tabs, key=lambda t: (t.playing, t.last_played, t.last_seen), reverse=True)
+
+
+def _forget(tab):
+    for key, value in list(_tabs.items()):
+        if value is tab:
+            del _tabs[key]
 
 
 def is_connected(kind="music"):
     """A tab of this kind is open and talking to the app."""
     with _cond:
-        return _target(kind) is not None
+        return bool(_candidates(kind))
 
 
 def is_active(kind="music"):
     """A tab of this kind is connected and playing."""
     with _cond:
-        tab = _target(kind)
-        return bool(tab and tab.playing)
+        tabs = _candidates(kind)
+        return bool(tabs and tabs[0].playing)
 
 
 def _send(kind, command, timeout):
-    # Returns (handled, reply): reply is the dict the tab sent back
+    # Returns (handled, reply): reply is the dict the tab sent back.
+    # Tries the best tab first; a tab that doesn't answer was closed or
+    # reloaded (its last poll can linger on the server for a while), so
+    # it's forgotten and the next tab is tried.
     with _cond:
-        tab = _target(kind)
-        if not tab:
-            return False, None
+        for tab in _candidates(kind):
+            command_id = next(_ids)
+            # "volume" is always present so older extension versions, which
+            # treat every command as a volume step, do nothing harmful
+            tab.pending = {"id": command_id, "volume": 0, **command}
+            _cond.notify_all()
 
-        command_id = next(_ids)
-        # "volume" is always present so older extension versions, which
-        # treat every command as a volume step, do nothing harmful
-        tab.pending = {"id": command_id, "volume": 0, **command}
-        _cond.notify_all()
+            deadline = time.monotonic() + timeout
+            while command_id not in _results:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                _cond.wait(remaining)
 
-        deadline = time.monotonic() + timeout
-        while command_id not in _results:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            _cond.wait(remaining)
+            # Don't let an unanswered command fire later
+            if tab.pending and tab.pending["id"] == command_id:
+                tab.pending = None
 
-        # Don't let an unanswered command fire later
-        if tab.pending and tab.pending["id"] == command_id:
-            tab.pending = None
+            if command_id not in _results:
+                _forget(tab)
+                continue
 
-        if command_id not in _results:
-            # The tab was closed (its last poll can linger on the server);
-            # treat it as gone until it reports in again
-            tab.playing = False
-            tab.last_seen = 0.0
-            return False, None
+            reply = _results.pop(command_id)
+            if reply.get("done", True) is False:
+                continue  # this tab couldn't do it (e.g. no video); try the next
+            return True, reply
 
-        return True, _results.pop(command_id)
+        return False, None
 
 
-def change_volume(step, kind="music", timeout=2.0):
+def change_volume(step, kind="music", timeout=1.5):
     """Ask the tab to move its volume by step (0-100 scale).
     Returns (handled, level): handled is False if no tab is connected or
     it didn't answer; level is the new volume."""
@@ -133,11 +160,11 @@ def change_volume(step, kind="music", timeout=2.0):
     return handled, reply.get("level") if handled else None
 
 
-def control(action, kind="music", timeout=2.0):
+def control(action, kind="music", timeout=1.5):
     """Ask the tab to "toggle" play/pause, or go to the "next"/"previous"
-    track or video. Returns True if the tab did it."""
-    handled, reply = _send(kind, {"action": action}, timeout)
-    return handled and reply.get("done", True)
+    track or video. Returns True if a tab did it."""
+    handled, _ = _send(kind, {"action": action}, timeout)
+    return handled
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -167,10 +194,13 @@ class _Handler(BaseHTTPRequestHandler):
             return self._reply(404)
 
         query = parse_qs(url.query)
+        if "hub" in query:
+            return self._hub_poll(query)
         playing = query.get("playing") == ["1"]
 
         with _cond:
             tab = _get_tab(query.get("kind", [""])[0], query.get("tab", [""])[0])
+            tab.has_video = query.get("video", ["1"]) != ["0"]
             tab.seen(playing)
             tab.waiting_polls += 1
             try:
@@ -188,6 +218,52 @@ class _Handler(BaseHTTPRequestHandler):
 
         self._reply(200, json.dumps(command).encode() if command else b"")
 
+    def _hub_poll(self, query):
+        # One poll for all of a browser's tabs; it lists them with their state
+        hub_id = query["hub"][0]
+        try:
+            listed = json.loads(query.get("tabs", ["[]"])[0])
+            if not isinstance(listed, list):
+                raise ValueError
+        except ValueError:
+            return self._reply(400)
+
+        with _cond:
+            hub = _hubs.setdefault(hub_id, {"polls": 0, "seen": 0.0})
+            present = set()
+            for entry in listed:
+                if isinstance(entry, dict) and entry.get("tab") is not None:
+                    tab = _get_tab(entry.get("kind"), entry["tab"], hub_id)
+                    tab.has_video = bool(entry.get("video", True))
+                    tab.seen(bool(entry.get("playing")))
+                    present.add(str(entry["tab"]))
+            # Tabs the browser no longer lists were closed
+            for key, tab in list(_tabs.items()):
+                if tab.hub == hub_id and key[1] not in present:
+                    del _tabs[key]
+
+            hub["polls"] += 1
+            hub["seen"] = time.monotonic()
+            try:
+                deadline = time.monotonic() + POLL_SECONDS
+                while True:
+                    waiting = [(key, t) for key, t in _tabs.items() if t.hub == hub_id and t.pending]
+                    if waiting:
+                        (_, tab_id), tab = waiting[0]
+                        command = {**tab.pending, "tab": tab_id, "kind": tab.kind}
+                        tab.pending = None
+                        break
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        command = None
+                        break
+                    _cond.wait(remaining)
+            finally:
+                hub["polls"] -= 1
+                hub["seen"] = time.monotonic()
+
+        self._reply(200, json.dumps(command).encode() if command else b"")
+
     def do_POST(self):
         if not self._from_userscript():
             return self._reply(404)
@@ -201,7 +277,25 @@ class _Handler(BaseHTTPRequestHandler):
             return self._reply(400)
 
         with _cond:
-            tab = _get_tab(data.get("kind"), data.get("tab"))
+            hub_id = data.get("hub")
+            if hub_id is not None:
+                hub_id = str(hub_id)
+                key = (hub_id, str(data.get("tab")))
+                if data.get("gone"):
+                    # A tab closed or left YouTube
+                    _tabs.pop(key, None)
+                    if data.get("id") is not None:
+                        _results[data["id"]] = data
+                    _cond.notify_all()
+                    return self._reply(200)
+                if key not in _tabs and self.path == "/ytmusic/volume":
+                    # The reply to a command for a tab already forgotten
+                    _results[data.get("id")] = data
+                    _cond.notify_all()
+                    return self._reply(200)
+            tab = _get_tab(data.get("kind"), data.get("tab"), hub_id)
+            if "video" in data:
+                tab.has_video = bool(data["video"])
             if self.path == "/ytmusic/volume":  # the reply to any command
                 tab.seen(bool(data["playing"]) if "playing" in data else None)
                 _results[data.get("id")] = data

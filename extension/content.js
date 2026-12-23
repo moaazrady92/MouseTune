@@ -4,18 +4,6 @@
   // "music" on YouTube Music, "video" on YouTube, so MouseTune can control
   // a song and a video separately even when both play in one browser
   const KIND = location.hostname === 'music.youtube.com' ? 'music' : 'video';
-  // Identifies this tab, so commands go to the tab that's playing
-  const TAB = Math.random().toString(36).slice(2);
-
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-  async function send(method, path, body) {
-    try {
-      return await chrome.runtime.sendMessage({ method, path, body });
-    } catch (e) {
-      return null; // extension was reloaded or updated; page needs a reload
-    }
-  }
 
   function mainVideo() {
     if (KIND === 'music') return document.querySelector('video');
@@ -26,6 +14,16 @@
   function isPlaying() {
     const video = mainVideo();
     return !!video && !video.paused && !video.ended;
+  }
+
+  // YouTube keeps an empty player around on pages without a video (the
+  // home page, search); such tabs shouldn't get play/pause commands
+  function hasVideo() {
+    if (KIND === 'music') return true;
+    if (/^\/(watch|shorts\/|live\/)/.test(location.pathname)) return true;
+    // The miniplayer keeps a video going while browsing other pages
+    const video = mainVideo();
+    return !!video && (isPlaying() || (video.readyState > 0 && video.currentTime > 0));
   }
 
   function click(selector) {
@@ -78,6 +76,7 @@
     // The player's own page follows the video element's play/pause
     const video = mainVideo();
     if (!video) return KIND === 'music' && click('ytmusic-player-bar #play-pause-button');
+    if (!hasVideo()) return false;
     if (video.paused) video.play().catch(() => {});
     else video.pause();
     return true;
@@ -116,33 +115,36 @@
     }
   }
 
-  async function listen() {
-    for (;;) {
-      const text = await send('GET', `/ytmusic/next?kind=${KIND}&tab=${TAB}&playing=${isPlaying() ? 1 : 0}`);
+  const state = () => ({ kind: KIND, playing: isPlaying(), video: hasVideo() });
 
-      if (text === null || text === undefined) {
-        await sleep(5000); // MouseTune isn't running; try again later
-        continue;
-      }
-      if (!text) continue; // no command this round
-
-      let command;
-      try {
-        command = JSON.parse(text);
-      } catch (e) {
-        continue;
-      }
+  // The extension's background holds the one connection to MouseTune and
+  // passes commands on to this page
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.type === 'getState') {
+      sendResponse(state());
+    } else if (message.type === 'command') {
       // No timers before replying: browsers slow timers in background
       // tabs (where YouTube Music usually is) to once a second or less
-      const result = await run(command);
-      send('POST', '/ytmusic/volume', { id: command.id, kind: KIND, tab: TAB, playing: isPlaying(), ...result });
+      run(message.command).then((result) => sendResponse({ ...state(), ...result }));
+      return true; // reply asynchronously
     }
+  });
+
+  // Tell MouseTune right away when playback starts or stops, or a video
+  // loads or goes away
+  const reportState = () => {
+    try {
+      chrome.runtime.sendMessage({ type: 'state', ...state() }).catch(() => {});
+    } catch (e) {
+      // the extension was updated; this page needs a reload
+    }
+  };
+  for (const event of ['play', 'playing', 'pause', 'ended', 'loadeddata', 'emptied']) {
+    document.addEventListener(event, reportState, true);
   }
-
-  // Tell MouseTune right away when playback starts or stops
-  const reportState = () => send('POST', '/ytmusic/state', { kind: KIND, tab: TAB, playing: isPlaying() });
-  document.addEventListener('play', reportState, true);
-  document.addEventListener('pause', reportState, true);
-
-  listen();
+  // YouTube changes pages without reloading
+  document.addEventListener('yt-navigate-finish', reportState);
+  reportState();
+  // Now and then too, in case the background was asleep and missed one
+  setInterval(reportState, 25000);
 })();
