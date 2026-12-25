@@ -212,8 +212,8 @@ def has_session(any_kind=False):
     return _run(_pick_session(any_kind=any_kind)) is not None
 
 
-def is_target_playing():
-    session = _run(_pick_session())
+def is_target_playing(any_kind=False):
+    session = _run(_pick_session(any_kind=any_kind))
     return bool(session) and _is_playing(session)
 
 

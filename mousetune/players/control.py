@@ -165,59 +165,79 @@ def _player_volume(source):
     return level
 
 
-def _tab_has_volume(mode):
-    # A playing YouTube Music / YouTube tab of the selected kind moves its
-    # own slider, unless the music is Spotify and it's playing
-    if not browser_bridge.is_active(mode):
-        return False
+def _volume_target():
+    # What scrolling changes: ("tab", kind), ("app", source) or None.
+    # First what's playing of the selected kind. If nothing of that kind is
+    # playing (a paused video, say), whatever else you hear. A browser's
+    # Volume Mixer slider moves all of its tabs, so a YouTube Music / YouTube
+    # tab's own slider goes before it.
+    mode = media_session.get_mode()
+    other = "video" if mode == "music" else "music"
+
     source = media_session.get_target_source()
-    return not (source and "spotify" in source.lower() and media_session.is_target_playing())
+    playing = bool(source) and media_session.is_target_playing()
+    if playing and "spotify" in source.lower():
+        return "app", source
+    if browser_bridge.is_active(mode):
+        return "tab", mode
+    if playing:
+        return "app", source
+
+    if browser_bridge.is_active(other):
+        return "tab", other
+    any_source = media_session.get_target_source(any_kind=True)
+    if any_source and media_session.is_target_playing(any_kind=True):
+        return "app", any_source
+
+    # Nothing is playing: what play would resume
+    for kind in (mode, other):
+        if browser_bridge.is_connected(kind):
+            return "tab", kind
+    source = source or any_source
+    return ("app", source) if source else None
 
 
 def current_volume():
-    """The volume in percent of what the mouse controls (what scrolling
-    would change), or None if it can't be told."""
+    """The volume in percent of what scrolling would change, or None if it
+    can't be told."""
     try:
-        mode = media_session.get_mode()
-        if _tab_has_volume(mode):
-            return browser_bridge.volume_level(mode)
-        source = media_session.get_target_source() or media_session.get_target_source(any_kind=True)
-        return _player_volume(source) if source else None
+        target = _volume_target()
+        if not target:
+            return None
+        where, which = target
+        return browser_bridge.volume_level(which) if where == "tab" else _player_volume(which)
     except Exception as e:
         print("Couldn't read the volume:", repr(e))
         return None
 
 
 def change_volume(delta, fallback_key):
-    # Change the playing app's volume, best option first:
-    #   1. its own in-app slider (Spotify, or YouTube Music via the userscript)
-    #   2. its Volume Mixer slider (browsers and everything else)
-    #   3. the PC volume
+    # Change the volume of what's playing (see _volume_target):
+    #   1. its own slider (a YouTube Music / YouTube tab, or Spotify)
+    #   2. its Volume Mixer slider (every other app)
+    #   3. the PC volume, if nothing can be found
     # Returns the new volume in percent, or None for PC volume.
     try:
-        mode = media_session.get_mode()
-        browser_bridge.wait_if_loading(mode)
-        if _tab_has_volume(mode):
-            handled, level = browser_bridge.change_volume(round(delta * 100), kind=mode)
-            if handled:
-                return level
+        browser_bridge.wait_if_loading(media_session.get_mode())
+        target = _volume_target()
+        if target:
+            where, which = target
+            if where == "tab":
+                handled, level = browser_bridge.change_volume(round(delta * 100), kind=which)
+                # If the tab is busy, better do nothing than turn the whole
+                # browser down
+                return level if handled else browser_bridge.volume_level(which)
 
-        # The selected kind's player; with none around, whatever plays
-        source = media_session.get_target_source() or media_session.get_target_source(any_kind=True)
-        if source:
             volume_mixer.init_com()
-            exe = volume_mixer.exe_for_source(source)
-
-            if exe and spotify_volume.supports(exe):
+            exe = volume_mixer.exe_for_source(which)
+            if exe and spotify_volume.supports(exe) and spotify_volume.is_foreground(exe):
                 # Moving the in-app slider brings the app's window to the
                 # front, so only do it when it's already in front; otherwise
                 # use its Volume Mixer slider below, which never steals focus
-                if spotify_volume.is_foreground(exe):
-                    if spotify_volume.change_volume(exe, delta) is not None:
-                        return _player_volume(source)
-
-            if volume_mixer.change_app_volume(source, delta) is not None:
-                return _player_volume(source)
+                if spotify_volume.change_volume(exe, delta) is not None:
+                    return _player_volume(which)
+            if volume_mixer.change_app_volume(which, delta) is not None:
+                return _player_volume(which)
     except Exception as e:
         print("App volume error:", e)
 
