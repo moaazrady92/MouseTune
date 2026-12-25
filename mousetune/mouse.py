@@ -16,7 +16,8 @@ from mousetune.players.control import (
     volume_down,
     is_spotify_running,
     has_media_player,
-    switch_mode
+    switch_mode,
+    can_see
 )
 from mousetune.fullscreen import game_in_foreground, game_needs_side_buttons
 from mousetune import gestures
@@ -45,6 +46,9 @@ volume_callback = None
 
 # Called with the new mode ("music" or "video") after switching
 mode_callback = None
+
+# Called with the new mode when there's no player of that kind to control
+missing_callback = None
 
 # Whether a fullscreen game is in front, checked off the hook's thread
 # (the check is too slow to run on every click)
@@ -136,6 +140,10 @@ def switch_and_report():
     print("Now controlling:", mode)
     if mode_callback:
         mode_callback(mode)
+    if not can_see(mode):
+        print("No player found for:", mode)
+        if missing_callback:
+            missing_callback(mode)
 
 
 def next_or_open():
@@ -264,10 +272,11 @@ def restart_hook():
         old.stop()
 
 
-def start_controller(on_volume=None, on_mode=None):
-    global volume_callback, mode_callback
+def start_controller(on_volume=None, on_mode=None, on_missing=None):
+    global volume_callback, mode_callback, missing_callback
     volume_callback = on_volume
     mode_callback = on_mode
+    missing_callback = on_missing
 
     for worker in (run_commands, run_replays, watch_for_games, watch_hook):
         threading.Thread(target=worker, daemon=True).start()

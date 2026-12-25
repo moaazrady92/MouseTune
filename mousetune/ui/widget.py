@@ -12,6 +12,7 @@ import winsound
 
 from mousetune import settings
 from mousetune.fullscreen import game_in_foreground
+from mousetune.players.control import current_volume
 from mousetune.players.cover_art import DEFAULT_COLOR, fetch_art
 from mousetune.players.media_session import get_current_song
 
@@ -103,6 +104,7 @@ class NowPlayingWidget(QWidget):
     # Emitted from the mouse controller's thread; Qt delivers it on the GUI thread
     volume_changed = pyqtSignal(int)
     mode_changed = pyqtSignal(str)
+    mode_missing = pyqtSignal(str)  # switched to a kind with no player
     settings_changed = pyqtSignal(str)
     # From the worker threads
     song_ready = pyqtSignal(object)  # what's playing (a dict), or None
@@ -111,9 +113,10 @@ class NowPlayingWidget(QWidget):
     def __init__(self):
         super().__init__()
 
-        self.volume_shown_until = 0
+        self.message_until = 0
         self.volume_changed.connect(self.show_volume)
         self.mode_changed.connect(self.show_mode)
+        self.mode_missing.connect(self.show_missing)
 
         # Never take focus when it appears: in a fullscreen game that
         # would push the game to the background, just like Alt+Tab.
@@ -144,12 +147,20 @@ class NowPlayingWidget(QWidget):
             "color: white; font-size: 15px; font-weight: bold; background: transparent;"
         )
 
+        # The volume of what's playing, left of the clock
+        self.volume_label = QLabel()
+        self.volume_label.setStyleSheet(self.time_label.styleSheet())
+        self.volume_label.hide()
+        self.volume_set_at = 0
+
         self.battery_label = QLabel(get_battery())
         self.battery_label.setStyleSheet(
             "color: white; font-size: 13px; background: transparent;"
         )
 
         top_layout = QHBoxLayout()
+        top_layout.setSpacing(12)
+        top_layout.addWidget(self.volume_label)
         top_layout.addWidget(self.time_label)
         top_layout.addStretch()
         top_layout.addWidget(self.battery_label)
@@ -242,6 +253,8 @@ class NowPlayingWidget(QWidget):
     def watch_song(self):
         while not self.stopping.is_set():
             info = get_current_song()
+            if info:
+                info["volume"], info["volume_time"] = current_volume(), time.monotonic()
             if self.stopping.is_set():
                 return
             self.song_ready.emit(info)
@@ -444,19 +457,26 @@ class NowPlayingWidget(QWidget):
         painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), PANEL_RADIUS, PANEL_RADIUS)
 
     def update_clock(self):
-        # Leave a volume readout up for a moment before going back to the time
-        if time.monotonic() >= self.volume_shown_until:
+        # Leave a message up for a moment before going back to the time
+        if time.monotonic() >= self.message_until:
             self.time_label.setText(get_time())
         self.battery_label.setText(get_battery())
 
     def show_volume(self, level):
-        self.volume_shown_until = time.monotonic() + 1.5
-        self.time_label.setText(f"🔊 {level}%")
+        # Just changed with the mouse
+        self.volume_set_at = time.monotonic()
+        self.set_volume(level)
+
+    def set_volume(self, level):
+        self.volume_label.setVisible(level is not None)
+        if level is not None:
+            icon = "🔇" if level == 0 else "🔈" if level < 34 else "🔉" if level < 67 else "🔊"
+            self.volume_label.setText(f"{icon} {level}%")
 
     def show_mode(self, mode):
         # Say what the mouse now controls; pop the widget up briefly if
         # it's hidden only because nothing is playing
-        self.volume_shown_until = time.monotonic() + 2.5
+        self.message_until = time.monotonic() + 2.5
         self.time_label.setText("🎵 Controlling music" if mode == "music" else "🎬 Controlling video")
 
         if self.hidden_for_game():
@@ -470,6 +490,11 @@ class NowPlayingWidget(QWidget):
         if not self.isVisible() and not self.user_hidden:
             self.show()
             QTimer.singleShot(2500, self._hide_if_idle)
+
+    def show_missing(self, mode):
+        # Comes right after show_mode, which showed the widget
+        self.message_until = time.monotonic() + 4
+        self.time_label.setText("🎵 No music found" if mode == "music" else "🎬 No video found")
 
     def _hide_if_idle(self):
         if not self.current_song:
@@ -487,6 +512,10 @@ class NowPlayingWidget(QWidget):
                 self.hide()
         elif not self.user_hidden and not self.isVisible():
             self.show()
+
+        # Not if it was read before the mouse changed it a moment ago
+        if info.get("volume_time", 0) > self.volume_set_at + 1:
+            self.set_volume(info.get("volume"))
 
         duration = info.get("duration", 0)
         self.set_progress_visible(bool(duration) and settings.get("show_progress"))

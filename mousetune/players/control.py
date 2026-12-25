@@ -143,6 +143,51 @@ def switch_mode():
     return media_session.toggle_mode()
 
 
+def can_see(mode):
+    # Whether there's a player of this kind. A browser without the helper is
+    # one player to Windows, so a video can hide behind a song there.
+    try:
+        return browser_bridge.is_connected(mode) or media_session.has_session()
+    except Exception:
+        return True  # don't complain because Windows was slow to answer
+
+
+def _player_volume(source):
+    # How loud a Windows player is, in percent. Spotify has its own slider on
+    # top of the Volume Mixer's, and what you hear is the two together.
+    volume_mixer.init_com()
+    level = volume_mixer.get_app_volume(source)
+    exe = volume_mixer.exe_for_source(source)
+    if level is not None and exe and spotify_volume.supports(exe):
+        own = spotify_volume.get_volume(exe)
+        if own is not None:
+            level = round(level * own / 100)
+    return level
+
+
+def _tab_has_volume(mode):
+    # A playing YouTube Music / YouTube tab of the selected kind moves its
+    # own slider, unless the music is Spotify and it's playing
+    if not browser_bridge.is_active(mode):
+        return False
+    source = media_session.get_target_source()
+    return not (source and "spotify" in source.lower() and media_session.is_target_playing())
+
+
+def current_volume():
+    """The volume in percent of what the mouse controls (what scrolling
+    would change), or None if it can't be told."""
+    try:
+        mode = media_session.get_mode()
+        if _tab_has_volume(mode):
+            return browser_bridge.volume_level(mode)
+        source = media_session.get_target_source() or media_session.get_target_source(any_kind=True)
+        return _player_volume(source) if source else None
+    except Exception as e:
+        print("Couldn't read the volume:", repr(e))
+        return None
+
+
 def change_volume(delta, fallback_key):
     # Change the playing app's volume, best option first:
     #   1. its own in-app slider (Spotify, or YouTube Music via the userscript)
@@ -150,18 +195,12 @@ def change_volume(delta, fallback_key):
     #   3. the PC volume
     # Returns the new volume in percent, or None for PC volume.
     try:
-        # A playing YouTube Music / YouTube tab of the selected kind moves
-        # its own slider, unless the music is Spotify and it's playing
         mode = media_session.get_mode()
-        if browser_bridge.wait_if_loading(mode) or browser_bridge.is_active(mode):
-            source = media_session.get_target_source()
-            spotify_playing = (
-                source and "spotify" in source.lower() and media_session.is_target_playing()
-            )
-            if not spotify_playing:
-                handled, level = browser_bridge.change_volume(round(delta * 100), kind=mode)
-                if handled:
-                    return level
+        browser_bridge.wait_if_loading(mode)
+        if _tab_has_volume(mode):
+            handled, level = browser_bridge.change_volume(round(delta * 100), kind=mode)
+            if handled:
+                return level
 
         # The selected kind's player; with none around, whatever plays
         source = media_session.get_target_source() or media_session.get_target_source(any_kind=True)
@@ -174,13 +213,11 @@ def change_volume(delta, fallback_key):
                 # front, so only do it when it's already in front; otherwise
                 # use its Volume Mixer slider below, which never steals focus
                 if spotify_volume.is_foreground(exe):
-                    level = spotify_volume.change_volume(exe, delta)
-                    if level is not None:
-                        return level
+                    if spotify_volume.change_volume(exe, delta) is not None:
+                        return _player_volume(source)
 
-            level = volume_mixer.change_app_volume(source, delta)
-            if level is not None:
-                return level
+            if volume_mixer.change_app_volume(source, delta) is not None:
+                return _player_volume(source)
     except Exception as e:
         print("App volume error:", e)
 

@@ -81,6 +81,16 @@ def _volumes_for_exe(exe):
     return [volume for _, volume in sorted(volumes, key=lambda v: v[0])]
 
 
+def get_app_volume(source):
+    """The app's Volume Mixer level in percent (0 when muted), or None."""
+    init_com()
+    exe = exe_for_source(source)
+    volumes = _volumes_for_exe(exe) if exe else []
+    if not volumes:
+        return None
+    return 0 if volumes[0].GetMute() else round(volumes[0].GetMasterVolume() * 100)
+
+
 def change_app_volume(source, delta):
     """Change an app's volume by delta (0-1). Returns the new level in
     percent, or None if the app has no Volume Mixer entry."""

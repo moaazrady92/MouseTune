@@ -59,7 +59,15 @@ class _Tab:
         self.playing = False
         self.last_played = 0.0  # when it last reported playing
         self.has_video = True  # e.g. YouTube's home page has none
+        self.level = None  # its volume in percent, once it has said
         self.at = 0  # the extension's number for this state; higher is newer
+
+    def set_level(self, value):
+        # Older helpers don't send it; keep the last one known
+        try:
+            self.level = min(max(round(float(value)), 0), 100)
+        except (TypeError, ValueError, OverflowError):
+            pass
 
     def seen(self, playing=None):
         self.last_seen = time.monotonic()
@@ -137,6 +145,7 @@ def _hub_update(hub_id, entry):
         tab.kind = _kind(entry["kind"])  # a tab can go from YouTube to YouTube Music
     if "video" in entry:
         tab.has_video = bool(entry["video"])
+    tab.set_level(entry.get("level"))
     tab.seen(bool(entry["playing"]) if "playing" in entry else None)
     return tab
 
@@ -162,11 +171,25 @@ def is_connected(kind="music"):
         return bool(_candidates(kind))
 
 
+def has_helper():
+    """Any browser's extension or userscript is talking to the app."""
+    with _cond:
+        return any(hub["polls"] > 0 for hub in _hubs.values()) or any(t.connected() for t in _tabs.values())
+
+
 def is_active(kind="music"):
     """A tab of this kind is connected and playing."""
     with _cond:
         tabs = _candidates(kind)
         return bool(tabs and tabs[0].playing)
+
+
+def volume_level(kind="music"):
+    """The volume (percent) of the tab that commands go to, or None if
+    there's no tab or it hasn't said (an older helper)."""
+    with _cond:
+        tabs = _candidates(kind)
+        return tabs[0].level if tabs else None
 
 
 # Kind -> when a tab of it vanished while it was being sent a command
@@ -372,6 +395,7 @@ class _Handler(BaseHTTPRequestHandler):
         with _cond:
             tab = _get_tab(query.get("kind", [""])[0], query.get("tab", [""])[0])
             tab.has_video = query.get("video", ["1"]) != ["0"]
+            tab.set_level(query.get("level", [None])[0])
             tab.seen(playing)
             tab.waiting_polls += 1
             command = None
@@ -496,6 +520,7 @@ class _Handler(BaseHTTPRequestHandler):
             tab = _get_tab(data.get("kind"), data.get("tab"))
             if "video" in data:
                 tab.has_video = bool(data["video"])
+            tab.set_level(data.get("level"))
             if self.path == "/ytmusic/volume":  # the reply to any command
                 tab.seen(bool(data["playing"]) if "playing" in data else None)
                 _answer(data)

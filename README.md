@@ -34,7 +34,7 @@ In a browser, a quick click of Mouse 4 still goes Back. A quick click of Mouse 5
 - 🎬 **Music and videos apart.** A song and a video playing at once? Press both side buttons to choose which one the mouse controls.
 - 🎮 **Made for gaming.** It never takes focus, so it won't minimise a fullscreen game, and games still get your side buttons.
 - 🔊 **Turns down the player, not the whole PC.** Your game and your friends stay as loud as they were.
-- 🪟 **A widget that keeps out of the way.** Song, cover, progress, clock and battery. Clicks go straight through it, and it fades when your cursor is over it.
+- 🪟 **A widget that keeps out of the way.** Song, cover, progress, the player's volume, clock and battery. Clicks go straight through it, and it fades when your cursor is over it.
 
 ## Get started
 
@@ -49,12 +49,12 @@ MouseTune starts with Windows. You can turn that off in Settings.
 
 ## YouTube and YouTube Music
 
-Browsers can show Windows just one player for all their tabs. This small helper lets MouseTune tell your song from your video, and move each one's own volume. Pick one:
+Browsers can show Windows just one player for all their tabs. This small helper lets MouseTune tell your song from your video, and move each one's own volume. **Without it, pressing both side buttons can't switch between a song and a video in the same browser.** Pick one:
 
 | Browser | What to do |
 | --- | --- |
 | **Chrome, Edge** and browsers based on Chrome | Download [the extension](https://github.com/moaazrady92/MouseTune/releases/latest/download/MouseTune-extension.zip) and unzip it. On your browser's extensions page, turn on **Developer mode**, choose **Load unpacked** and pick the folder. |
-| **Firefox, Zen** | Install [Violentmonkey](https://violentmonkey.github.io/). Then right-click MouseTune's tray icon, choose **Install Browser Script**, and reload your YouTube tabs. |
+| **Firefox, Zen** | Install [Violentmonkey](https://violentmonkey.github.io/). Then right-click MouseTune's tray icon, choose **Install Browser Script**, and reload your YouTube tabs. If you have an older MouseTune add-on, remove it. |
 
 The helper talks only to MouseTune on your own PC.
 

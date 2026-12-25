@@ -2,6 +2,7 @@ import faulthandler
 import os
 import sys
 import threading
+import time
 import traceback
 
 from mousetune import settings
@@ -25,6 +26,7 @@ class _LogFile:
     def __init__(self, path):
         self.path = path
         self.lock = threading.Lock()
+        self.line_start = True
 
     def write(self, text):
         try:
@@ -32,7 +34,11 @@ class _LogFile:
                 if os.path.exists(self.path) and os.path.getsize(self.path) > MAX_BYTES:
                     os.replace(self.path, self.path + ".old")
                 with open(self.path, "a", encoding="utf-8", errors="replace") as f:
+                    if self.line_start and text.strip():
+                        f.write(time.strftime("%d %b %H:%M:%S  "))
                     f.write(text)
+                    if text:
+                        self.line_start = text.endswith("\n")
         except OSError:
             pass  # logging must never break the app
         return len(text)

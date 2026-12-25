@@ -19,6 +19,7 @@ from mousetune.startup import is_startup_enabled, set_startup, sync_startup
 from mousetune.ui.settings_window import SettingsWindow
 from mousetune.ui.widget import NowPlayingWidget
 
+HELPER_URL = "https://github.com/moaazrady92/MouseTune#youtube-and-youtube-music"
 ICON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icon.ico")
 
 
@@ -111,10 +112,26 @@ def main():
     # Keep the tray menu's tick in step when the mouse switches the mode
     widget.mode_changed.connect(lambda mode: mode_actions[mode].setChecked(True))
 
+    # Switching to a song or video in a browser needs the browser helper. Say
+    # so (not over a game) instead of quietly controlling the other one.
+    def explain_missing(mode):
+        if browser_bridge.has_helper() or widget.hidden_for_game():
+            return
+        what = "song" if mode == "music" else "video"
+        tray.showMessage(
+            f"MouseTune can't see a {what}",
+            f"Is the {what} in a browser? Add the browser helper so MouseTune can tell it apart. Click here to see how.",
+            icon,
+        )
+
+    widget.mode_missing.connect(explain_missing)
+    tray.messageClicked.connect(lambda: webbrowser.open(HELPER_URL))
+
     browser_bridge.start()
     start_controller(
         on_volume=widget.volume_changed.emit,
         on_mode=widget.mode_changed.emit,
+        on_missing=widget.mode_missing.emit,
     )
 
     sys.exit(app.exec())

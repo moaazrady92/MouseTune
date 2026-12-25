@@ -10,14 +10,14 @@ const PAGES = ['https://music.youtube.com/*', 'https://www.youtube.com/*'];
 // Tells this browser apart from others running the extension
 const HUB = Math.random().toString(36).slice(2);
 
-// Browser tab id -> { kind, playing, video, at } as each page last reported.
+// Browser tab id -> { kind, playing, video, level, at } as each page last reported.
 // "at" numbers every change, so the app can ignore messages that arrive
 // out of order (the poll and the reports use separate connections).
 const tabs = new Map();
 let changes = 0;
 
 function setState(id, state) {
-  tabs.set(id, { kind: state.kind, playing: state.playing, video: state.video, at: ++changes });
+  tabs.set(id, { kind: state.kind, playing: state.playing, video: state.video, level: state.level, at: ++changes });
 }
 
 async function send(method, path, body) {

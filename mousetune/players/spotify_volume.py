@@ -6,6 +6,8 @@ import psutil
 import win32gui
 import win32process
 
+from mousetune.fullscreen import game_in_foreground
+
 try:
     from comtypes.gen import UIAutomationClient as UIA
 except ImportError:
@@ -25,6 +27,8 @@ SLIDER_NAMES = {
 _automation = None
 _sliders = {}
 _last_set = {}
+_last_search = {}
+SEARCH_EVERY = 30  # seconds
 
 
 def supports(exe):
@@ -111,6 +115,29 @@ def _slider(exe):
     slider = _find_slider(exe)
     _sliders[exe] = slider
     return slider
+
+
+def get_volume(exe):
+    """Where the app's own slider is, in percent, or None if it can't be
+    read. Only looks; it never brings the app to the front."""
+    slider = _sliders.get(exe)
+    try:
+        if slider is None:
+            # Looking for it is slow, so not all the time, and not in a game
+            if time.monotonic() - _last_search.get(exe, -SEARCH_EVERY) < SEARCH_EVERY or game_in_foreground():
+                return None
+            _last_search[exe] = time.monotonic()
+            slider = _slider(exe)
+            if slider is None:
+                return None
+        low, high = slider.CurrentMinimum, slider.CurrentMaximum
+        value, at = _last_set.get(exe, (None, 0))
+        if value is None or time.monotonic() - at >= 1:
+            value = slider.CurrentValue
+        return round((value - low) / (high - low) * 100)
+    except (comtypes.COMError, ZeroDivisionError):
+        _sliders.pop(exe, None)  # the window was closed
+        return None
 
 
 def change_volume(exe, delta):
